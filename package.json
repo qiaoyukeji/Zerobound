@@ -10,10 +10,12 @@
     "build:desktop": "node scripts/build-desktop.js",
     "build:desktop:fast": "node scripts/build-desktop.js --no-install",
     "build:portable": "node scripts/build-portable.js",
+    "build:portable-exe": "node scripts/build-portable-exe.js",
     "build:all": "node scripts/build-desktop.js --no-install --portable",
     "check:env": "node scripts/build-desktop.js --check"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.1"
+    "@tauri-apps/cli": "^2.13.1",
+    "7zip-bin": "^5.2.0"
   }
 }

@@ -114,6 +114,17 @@ export const api = {
     testNotify: () => http.post('/admin/alerts/test-notify'),
     // 二期：MFA 管理
     resetUserMfa: (id) => http.post(`/admin/users/${id}/reset-mfa`),
+    // 应用分类
+    categories: () => http.get('/admin/categories'),
+    createCategory: (data) => http.post('/admin/categories', data),
+    updateCategory: (id, data) => http.put(`/admin/categories/${id}`, data),
+    deleteCategory: (id) => http.delete(`/admin/categories/${id}`),
+    // 通知公告发布系统
+    announcements: () => http.get('/admin/announcements'),
+    createAnnouncement: (data) => http.post('/admin/announcements', data),
+    updateAnnouncement: (id, data) => http.put(`/admin/announcements/${id}`, data),
+    toggleAnnouncementPin: (id) => http.put(`/admin/announcements/${id}/pin`),
+    deleteAnnouncement: (id) => http.delete(`/admin/announcements/${id}`),
   },
 };
 

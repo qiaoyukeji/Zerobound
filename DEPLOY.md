@@ -164,13 +164,18 @@ node scripts/build-desktop.js --help     # 查看帮助
 ### 5.2 构建产物
 
 ```
-src-tauri/target/release/bundle/nsis/零界零信任WebVPN_2.1.0_x64-setup.exe
-dist-portable/零界零信任WebVPN-v2.1.0-win-x64-green.zip
+src-tauri/target/release/bundle/nsis/零界零信任WebVPN_2.1.0_x64-setup.exe      # 安装包
+dist-portable/零界零信任WebVPN-v2.1.0-win-x64-单文件.exe                       # 绿色版（单文件，双击即运行）
+dist-portable/零界零信任WebVPN-v2.1.0-win-x64-green.zip                        # 绿色版（目录压缩包）
 ```
 
 安装包默认仅打 NSIS（Windows 安装程序），因中文产品名在 WiX/MSI 下存在兼容问题。核心程序为 `src-tauri/target/release/ztportal.exe`。
 
-绿色版解压即可用，目录内含主程序、Node sidecar、`resources/app` 运行时资源、`启动.bat` 与 `使用说明.txt`；数据库写入当前用户 AppData 目录，不写注册表。
+**绿色版两种形态**：
+- **单文件 EXE（推荐）**：`零界零信任WebVPN-v2.1.0-win-x64-单文件.exe`，约 40 MB。**双击即可运行**，无需解压、无需找 bat。首次双击会自解压到 `%LOCALAPPDATA%\ZeroboundPortable-<版本>`（约 120 MB，含 Node 运行时），之后再次双击秒开。自解压器由 `scripts/sfx-launcher.rs`（Rust 标准库，零依赖）编译，使用系统自带 `tar.exe` 释放内置 ZIP。
+- **目录压缩包**：`...-green.zip`，解压后可直接双击 `ztportal.exe`（或 `启动.bat`）；数据库写入当前用户 AppData 目录，不写注册表。
+
+单文件 EXE 由 `scripts/build-portable-exe.js` 生成：用 7zip-bin 的 7za 压缩绿色目录 → 拼接 `[stub][zip][marker]`。若需单独重打：`node scripts/build-portable-exe.js`。
 
 ### 5.3 客户端工作原理
 
@@ -180,7 +185,7 @@ dist-portable/零界零信任WebVPN-v2.1.0-win-x64-green.zip
 
 ### 5.4 安装与使用
 
-1. 双击 `零界零信任WebVPN_2.1.0_x64-setup.exe` 安装（绿色版则解压后运行 `启动.bat`）。
+1. 双击 `零界零信任WebVPN_2.1.0_x64-setup.exe` 安装；绿色版单文件 EXE 直接双击即可运行（首次需稍等解压），目录版则解压后双击 `ztportal.exe`。
 2. 首次启动会自动解压并启动本地服务（约 1–3 秒）。
 3. 使用与 Web 版相同的账号密码登录；服务端地址为本机回环，无需额外配置。
 4. 卸载：通过「控制面板 / 设置 → 应用」正常卸载即可。

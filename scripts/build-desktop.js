@@ -323,17 +323,22 @@ async function main() {
     return;
   }
 
-  if (TARGET === 'portable') {
-    step('构建 Windows 绿色版');
+  // 绿色版：先生成目录，再打包成单文件自解压 EXE（双击即运行）
+  const buildGreen = () => {
+    step('构建 Windows 绿色版目录');
     run(process.execPath, ['scripts/build-portable.js']);
+    step('生成单文件自解压 EXE（双击即运行）');
+    run(process.execPath, ['scripts/build-portable-exe.js']);
+  };
+  if (TARGET === 'portable') {
+    buildGreen();
   } else {
     step('编译桌面安装包');
     const buildArgs = ['run', 'tauri', 'build'];
     if (TARGET) buildArgs.push('--', '--target', TARGET);
     npm(buildArgs);
     if (FLAG.portable && process.platform === 'win32') {
-      step('构建 Windows 绿色版');
-      run(process.execPath, ['scripts/build-portable.js']);
+      buildGreen();
     }
   }
 
@@ -355,6 +360,16 @@ async function main() {
     for (const f of found) console.log(`  ${C.green}▸${C.reset} ${f.path}  ${C.dim}(${f.size} MB)${C.reset}`);
   } else {
     warn('未在标准目录找到安装包，请检查 src-tauri/target/release/bundle/');
+  }
+  // 绿色版产物（目录 zip + 单文件 exe）
+  const portableRoot = path.join(ROOT, 'dist-portable');
+  if (exists(portableRoot)) {
+    for (const f of fs.readdirSync(portableRoot)) {
+      if (/\.(zip|exe)$/i.test(f) && !f.startsWith('.payload')) {
+        const fp = path.join(portableRoot, f);
+        console.log(`  ${C.green}▸${C.reset} ${fp}  ${C.dim}(${(fs.statSync(fp).size / 1024 / 1024).toFixed(1)} MB)${C.reset}`);
+      }
+    }
   }
 
   console.log(`\n${C.green}${C.bold}全部完成 ✔${C.reset}`);

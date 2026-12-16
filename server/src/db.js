@@ -100,6 +100,28 @@ CREATE TABLE IF NOT EXISTS user_apps (
   FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE
 );
 
+-- 应用分类：后台可创建/排序，前台门户按分类分组展示应用
+CREATE TABLE IF NOT EXISTS app_categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+-- 通知公告：独立发布系统，支持富文本正文、置顶、发布/草稿
+CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL DEFAULT '',
+  pinned INTEGER NOT NULL DEFAULT 0,
+  published INTEGER NOT NULL DEFAULT 1,
+  author TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL,
@@ -251,6 +273,8 @@ addColumnIfMissing('apps', 'sso_auto_submit', 'INTEGER NOT NULL DEFAULT 1');
 // 代理增强：自定义 Header 规则（JSON）+ 内层正向代理地址
 addColumnIfMissing('apps', 'headers_json', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('apps', 'upstream_proxy', "TEXT NOT NULL DEFAULT ''");
+// 应用分类：0 表示"未分类"，兼容存量应用
+addColumnIfMissing('apps', 'category_id', 'INTEGER NOT NULL DEFAULT 0');
 
 // 迁移：旧版本允许把带路径/hash 的完整 URL 填入 target_url，且 path_prefix 可能重复，
 // 导致代理把两段路径叠加而白屏。启动时统一规范化为「origin + 单一基础路径」。
@@ -335,6 +359,32 @@ try {
   const legacyNames = ['零信任应用门户', '御枢', '御枢零信任WebVPN', '零界'];
   if (legacyNames.includes(getSetting('site_name'))) setSetting('site_name', '零界零信任WebVPN');
 } catch { /* 迁移失败不影响启动 */ }
+
+// 幂等公告迁移：首次升级时，把旧的 notice_items 文本配置转成独立的公告记录，
+// 之后以 announcements 表为准；已迁移过（有任意公告记录或打过标记）则跳过，避免重复。
+(function migrateAnnouncements() {
+  try {
+    if (getSetting('announcements_migrated') === '1') return;
+    const existing = db.prepare('SELECT COUNT(*) AS n FROM announcements').get().n;
+    if (existing === 0) {
+      const items = String(getSetting('notice_items') || '')
+        .split(/\r?\n/).map((s) => s.trim()).filter(Boolean).slice(0, 20);
+      const now = Math.floor(Date.now() / 1000);
+      const ins = db.prepare(`INSERT INTO announcements
+        (title, content, pinned, published, author, created_at, updated_at)
+        VALUES (?, ?, 0, 1, 'system', ?, ?)`);
+      for (let i = 0; i < items.length; i++) {
+        const at = items[i].indexOf('|');
+        const title = at > 0 ? items[i].slice(0, at).trim() : '公告';
+        const content = at > 0 ? items[i].slice(at + 1).trim() : items[i];
+        if (content) ins.run(title.slice(0, 120), content.slice(0, 4000), now + i, now + i);
+      }
+    }
+    setSetting('announcements_migrated', '1');
+  } catch (err) {
+    console.error(`[migrate] 公告迁移失败: ${err.message}`);
+  }
+})();
 
 function nowSec() {
   return Math.floor(Date.now() / 1000);

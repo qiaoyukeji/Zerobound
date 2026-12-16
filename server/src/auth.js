@@ -122,7 +122,7 @@ function hasAppPermission(userId, appId) {
 
 function getUserApps(userId) {
   return db.prepare(`
-    SELECT DISTINCT a.id, a.name, a.icon, a.description, a.enabled, a.created_at
+    SELECT DISTINCT a.id, a.name, a.icon, a.description, a.enabled, a.created_at, a.category_id
     FROM apps a
     WHERE a.enabled = 1 AND a.id IN (
       SELECT ra.app_id FROM role_apps ra

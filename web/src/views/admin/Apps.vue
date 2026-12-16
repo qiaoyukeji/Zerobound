@@ -8,11 +8,22 @@
       <el-tooltip content="重新读取应用列表，同步最新配置" placement="top">
         <el-button :icon="Refresh" @click="load">刷新</el-button>
       </el-tooltip>
+      <el-tooltip content="查看支持代理的应用类型与限制" placement="top">
+        <el-button :icon="QuestionFilled" @click="showSupportGuide">代理能力说明</el-button>
+      </el-tooltip>
     </div>
     <div class="table-wrap">
       <el-table :data="apps" v-loading="loading" size="small" stripe>
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column prop="name" label="应用名称" width="150" />
+        <el-table-column label="分类" width="120">
+          <template #default="{ row }">
+            <el-tag v-if="row.category_id && categoryMap[row.category_id]" size="small" type="info">
+              {{ categoryMap[row.category_id] }}
+            </el-tag>
+            <span v-else class="text-muted">未分类</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="target_url" min-width="220" show-overflow-tooltip>
           <template #header>
             后端地址 <HelpTip content="代理实际转发到的目标地址（协议+域名+端口）。点击「连通检测」可验证是否可达。" />
@@ -89,6 +100,15 @@
       <el-form :model="form" label-width="110px">
         <el-form-item label="应用名称">
           <el-input v-model="form.name" placeholder="如：OA 系统" />
+        </el-form-item>
+
+        <el-form-item label="所属分类">
+          <el-select v-model="form.categoryId" placeholder="未分类" style="width:100%" clearable>
+            <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id" />
+          </el-select>
+          <div class="text-muted" style="line-height:1.4;margin-top:4px">
+            分类用于门户分组展示，可在「应用分类」页面创建与管理
+          </div>
         </el-form-item>
 
         <!-- 填写后端地址后，实时展示最终完整 URL，避免路径拼错导致白屏 -->
@@ -260,12 +280,14 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus, Refresh, Delete, Connection, Right } from '@element-plus/icons-vue';
+import { Plus, Refresh, Delete, Connection, Right, QuestionFilled } from '@element-plus/icons-vue';
 import { api } from '../../api';
 import { ICON_NAMES, iconKind, iconUrl, iconComponent } from '../../icon';
 import HelpTip from '../../components/HelpTip.vue';
 
 const apps = ref([]);
+const categories = ref([]);
+const categoryMap = ref({});
 const loading = ref(false);
 const dialog = ref(false);
 const editing = ref(false);
@@ -283,7 +305,7 @@ const filteredGrantUsers = computed(() => {
     (u.username || '').toLowerCase().includes(q) || (u.realName || '').toLowerCase().includes(q));
 });
 const defaultForm = {
-  id: 0, name: '', targetUrl: '', pathPrefix: '', icon: '', description: '',
+  id: 0, name: '', categoryId: 0, targetUrl: '', pathPrefix: '', icon: '', description: '',
   timeoutMs: 30000, passCookie: true, skipTlsVerify: false, enabled: true,
   watermarkEnabled: false, maskSensitive: false,
   ssoEnabled: false, ssoUserField: '', ssoPassField: '', ssoUsername: '',
@@ -319,8 +341,10 @@ const targetPreviewInvalid = computed(() => targetPreview.value.startsWith('（'
 async function load() {
   loading.value = true;
   try {
-    const data = await api.admin.apps();
-    apps.value = data.apps;
+    const [appData, catData] = await Promise.all([api.admin.apps(), api.admin.categories()]);
+    apps.value = appData.apps;
+    categories.value = catData.categories || [];
+    categoryMap.value = Object.fromEntries(categories.value.map((c) => [c.id, c.name]));
   } catch { /* ignore */ } finally { loading.value = false; }
 }
 
@@ -333,7 +357,7 @@ function edit(row) {
   editing.value = true;
   Object.assign(form, {
     ...defaultForm,
-    id: row.id, name: row.name, targetUrl: row.target_url, pathPrefix: row.path_prefix,
+    id: row.id, name: row.name, categoryId: row.category_id || 0, targetUrl: row.target_url, pathPrefix: row.path_prefix,
     icon: row.icon || '', description: row.description, timeoutMs: row.timeout_ms,
     passCookie: Boolean(row.pass_cookie), skipTlsVerify: Boolean(row.skip_tls_verify), enabled: Boolean(row.enabled),
     watermarkEnabled: Boolean(row.watermark_enabled), maskSensitive: Boolean(row.mask_sensitive),
@@ -354,7 +378,7 @@ async function save() {
     return;
   }
   const payload = {
-    name: form.name, targetUrl: form.targetUrl, pathPrefix: form.pathPrefix,
+    name: form.name, categoryId: form.categoryId || 0, targetUrl: form.targetUrl, pathPrefix: form.pathPrefix,
     icon: form.icon, description: form.description, timeoutMs: form.timeoutMs,
     passCookie: form.passCookie, skipTlsVerify: form.skipTlsVerify, enabled: form.enabled,
     watermarkEnabled: form.watermarkEnabled, maskSensitive: form.maskSensitive,
@@ -438,6 +462,26 @@ async function remove(row) {
     ElMessage.success('已删除');
     await load();
   } catch { /* ignore */ }
+}
+
+/** 代理能力说明：让管理员快速判断某类内网系统是否可接入 */
+function showSupportGuide() {
+  ElMessageBox.alert(
+    `<div style="line-height:1.9;font-size:13px">
+      <b>支持代理（HTTP/HTTPS 的 Web 系统）：</b><br>
+      • 静态 HTML 页面、JS/CSS/图片等资源<br>
+      • 前后端分离的 SPA 单页应用（Vue/React/Angular）<br>
+      • AJAX/REST 接口、表单提交、WebSocket 长连接<br>
+      • HTTPS 自签证书（开启"跳过证书校验"）、跳转与 Cookie 会话<br><br>
+      <b>不支持：</b><br>
+      • RDP/SSH/VNC 等纯 TCP 远程桌面与数据库连接（非 HTTP 协议）<br>
+      • 依赖浏览器插件的控件（ActiveX/UKey 等）<br><br>
+      <b>有限制：</b>非 UTF-8 页面、写死在 JS 里的绝对地址、严格 CSP、SSE 长连接。<br><br>
+      完整能力矩阵见项目根目录 <code>PROXY-SUPPORT.md</code>。
+    </div>`,
+    '代理能力说明',
+    { dangerouslyUseHTMLString: true, confirmButtonText: '知道了', width: '560px' },
+  ).catch(() => {});
 }
 
 onMounted(load);

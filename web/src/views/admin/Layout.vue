@@ -11,6 +11,8 @@
         <el-menu-item index="/admin/users"><el-icon><User /></el-icon><template #title>账号管理</template></el-menu-item>
         <el-menu-item index="/admin/roles"><el-icon><UserFilled /></el-icon><template #title>角色权限</template></el-menu-item>
         <el-menu-item index="/admin/apps"><el-icon><Grid /></el-icon><template #title>内网应用</template></el-menu-item>
+        <el-menu-item index="/admin/categories"><el-icon><Files /></el-icon><template #title>应用分类</template></el-menu-item>
+        <el-menu-item index="/admin/announcements"><el-icon><Memo /></el-icon><template #title>通知公告</template></el-menu-item>
         <el-menu-item index="/admin/logs"><el-icon><Document /></el-icon><template #title>日志审计</template></el-menu-item>
         <el-menu-item index="/admin/policies"><el-icon><Lock /></el-icon><template #title>访问策略</template></el-menu-item>
         <el-menu-item index="/admin/alerts"><el-icon><Bell /></el-icon><template #title>告警中心</template></el-menu-item>
@@ -62,6 +64,8 @@ const crumb = computed(() => ({
   '/admin/users': '账号管理',
   '/admin/roles': '角色权限',
   '/admin/apps': '内网应用',
+  '/admin/categories': '应用分类',
+  '/admin/announcements': '通知公告',
   '/admin/logs': '日志审计',
   '/admin/policies': '访问策略',
   '/admin/alerts': '告警中心',

@@ -25,57 +25,91 @@
       <h1 class="portal-title">应用门户</h1>
       <p class="portal-subtitle">您可访问以下已授权的内网应用，点击卡片将在新窗口打开</p>
 
-      <!-- 通知公告：位于应用列表上方，内容由后台“门户公告”设置维护 -->
-      <section v-if="notices.length" class="notice-panel" aria-label="通知公告">
-        <div class="notice-head">
-          <span class="notice-head__icon">公</span>
-          <strong>通知公告</strong>
-          <span class="notice-head__count">{{ notices.length }} 条</span>
+      <!-- ========== 分区一：通知公告 ========== -->
+      <section class="portal-section notice-section" aria-label="通知公告">
+        <div class="section-head">
+          <span class="section-head__bar"></span>
+          <span class="section-head__icon">公</span>
+          <h2>通知公告</h2>
+          <span class="section-head__count">{{ notices.length }} 条</span>
         </div>
-        <div class="notice-list">
-          <div v-for="(n, idx) in notices" :key="idx" class="notice-item">
-            <span class="notice-item__tag">公告</span>
-            <div class="notice-item__body">
-              <b>{{ n.title }}</b>
-              <span>{{ n.text }}</span>
+
+        <div v-if="notices.length" class="notice-list">
+          <article
+            v-for="n in notices"
+            :key="n.id"
+            class="notice-item"
+            :class="{ 'notice-item--pinned': n.pinned }"
+          >
+            <div class="notice-item__line">
+              <span v-if="n.pinned" class="pin-badge">置顶</span>
+              <span v-else class="notice-item__tag">公告</span>
+              <b class="notice-item__title">{{ n.title }}</b>
+              <time class="notice-item__time">{{ fmtDate(n.created_at) }}</time>
             </div>
-          </div>
+            <!-- 正文支持管理员发布的富文本（受控白名单标签），已做 sanitize -->
+            <div class="notice-item__body" v-html="n.safeContent"></div>
+          </article>
         </div>
+        <div v-else class="section-empty">暂无通知公告</div>
       </section>
 
-      <!-- 骨架屏：加载态有呼吸感，避免布局跳动 -->
-      <div v-if="loading" class="app-grid" aria-busy="true">
-        <div v-for="n in 6" :key="n" class="skeleton-card">
-          <div class="sk sk-icon"></div>
-          <div class="sk sk-line w60"></div>
-          <div class="sk sk-line w90"></div>
-          <div class="sk sk-line w40"></div>
-        </div>
-      </div>
+      <!-- 分区分隔线：公告区与应用区明确分界 -->
+      <div class="section-divider" role="separator"><span>以下为已授权应用</span></div>
 
-      <div v-else class="app-grid">
-        <div
-          v-for="(app, idx) in apps"
-          :key="app.id"
-          class="app-card"
-          role="button"
-          tabindex="0"
-          :style="{ animationDelay: Math.min(idx * 30, 240) + 'ms' }"
-          @click="openApp(app)"
-          @keydown.enter="openApp(app)"
-          @keydown.space.prevent="openApp(app)"
-        >
-          <div class="icon">
-            <img v-if="iconKind(app.icon) === 'image'" :src="iconUrl(app.icon)" :alt="app.name"
-              @error="app.icon = ''" />
-            <el-icon v-else><component :is="iconComponent(app.icon)" /></el-icon>
-          </div>
-          <h3>{{ app.name }}</h3>
-          <p>{{ app.description || '暂无应用描述' }}</p>
-          <div class="open">打开应用 <el-icon><Right /></el-icon></div>
+      <!-- ========== 分区二：内网应用（按分类分组）========== -->
+      <section class="portal-section app-section" aria-label="内网应用">
+        <div class="section-head">
+          <span class="section-head__bar section-head__bar--apps"></span>
+          <span class="section-head__icon section-head__icon--apps">应</span>
+          <h2>内网应用</h2>
+          <span class="section-head__count">{{ apps.length }} 个</span>
         </div>
-        <el-empty v-if="!apps.length" description="暂无授权应用，请联系管理员开通权限" style="grid-column: 1 / -1;" />
-      </div>
+
+        <!-- 骨架屏：加载态有呼吸感，避免布局跳动 -->
+        <div v-if="loading" class="app-grid" aria-busy="true">
+          <div v-for="n in 6" :key="n" class="skeleton-card">
+            <div class="sk sk-icon"></div>
+            <div class="sk sk-line w60"></div>
+            <div class="sk sk-line w90"></div>
+            <div class="sk sk-line w40"></div>
+          </div>
+        </div>
+
+        <template v-else>
+          <!-- 按分类分组渲染；每个分类一个小标题 -->
+          <div v-for="group in groupedApps" :key="group.id" class="app-group">
+            <div class="app-group__head">
+              <h3>{{ group.name }}</h3>
+              <span class="app-group__count">{{ group.apps.length }}</span>
+            </div>
+            <div class="app-grid">
+              <div
+                v-for="(app, idx) in group.apps"
+                :key="app.id"
+                class="app-card"
+                role="button"
+                tabindex="0"
+                :style="{ animationDelay: Math.min(idx * 30, 240) + 'ms' }"
+                @click="openApp(app)"
+                @keydown.enter="openApp(app)"
+                @keydown.space.prevent="openApp(app)"
+              >
+                <div class="icon">
+                  <img v-if="iconKind(app.icon) === 'image'" :src="iconUrl(app.icon)" :alt="app.name"
+                    @error="app.icon = ''" />
+                  <el-icon v-else><component :is="iconComponent(app.icon)" /></el-icon>
+                </div>
+                <h3>{{ app.name }}</h3>
+                <p>{{ app.description || '暂无应用描述' }}</p>
+                <div class="open">打开应用 <el-icon><Right /></el-icon></div>
+              </div>
+            </div>
+          </div>
+
+          <el-empty v-if="!apps.length" description="暂无授权应用，请联系管理员开通权限" />
+        </template>
+      </section>
     </main>
 
     <footer class="portal-footer">
@@ -87,9 +121,9 @@
 <script setup>
 /**
  * 员工应用门户
- * - 显示当前用户被授权访问的内网应用（角色继承 + 用户直连授权双通道）。
+ * - 分区一：通知公告（来自后台「公告管理」，置顶优先，正文支持受控富文本）。
+ * - 分区二：内网应用（角色继承 + 用户直连授权双通道），按后台定义的分类分组展示。
  * - 顶栏右侧展示登录用户姓名/账号，点击可进入个人中心。
- * - 通知公告来自后台设置 notice_items，按「标题|正文」逐行解析。
  */
 import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
@@ -102,39 +136,98 @@ import BrandLogo from '../components/BrandLogo.vue';
 
 const router = useRouter();
 const apps = ref([]);
+const categories = ref([]);
 const user = ref(null);
 const loading = ref(true);
 const notices = ref([]);
 const siteName = ref('零界零信任WebVPN');
 
-// 优先展示真实姓名，未填写时回退到账号
 const displayName = computed(() => user.value?.realName || user.value?.username || '用户');
 const initial = computed(() => displayName.value.slice(0, 1).toUpperCase());
 
-/** 将后台配置的「标题|正文」多行文本解析为公告数组 */
-function parseNotices(settings) {
+/** 富文本白名单清洗：仅保留安全的基础排版标签与属性，防止存储型 XSS */
+function sanitizeHtml(html) {
+  const raw = String(html || '');
+  if (typeof document === 'undefined') return escapeText(raw);
+  const box = document.createElement('div');
+  box.innerHTML = raw;
+  const allowTags = new Set(['P', 'BR', 'B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'DIV', 'SPAN']);
+  const walk = (node) => {
+    for (const child of Array.from(node.children || [])) {
+      if (!allowTags.has(child.tagName)) {
+        child.replaceWith(document.createTextNode(child.textContent || ''));
+        continue;
+      }
+      for (const attr of Array.from(child.attributes || [])) child.removeAttribute(attr.name);
+      walk(child);
+    }
+  };
+  walk(box);
+  return box.innerHTML;
+}
+function escapeText(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function fmtDate(ts) {
+  if (!ts) return '';
+  const d = new Date(Number(ts) * 1000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** 兼容：若未来 session 未下发 announcements，回退解析旧 notice_items */
+function parseLegacyNotices(settings) {
   if (!settings?.noticeEnabled) return [];
   return String(settings.noticeItems || '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 20)
-    .map((line) => {
+    .split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 20)
+    .map((line, i) => {
       const at = line.indexOf('|');
-      return at > 0
-        ? { title: line.slice(0, at).trim(), text: line.slice(at + 1).trim() }
-        : { title: '公告', text: line };
-    })
-    .filter((n) => n.text);
+      const title = at > 0 ? line.slice(0, at).trim() : '公告';
+      const text = at > 0 ? line.slice(at + 1).trim() : line;
+      return { id: 'legacy-' + i, title, content: text, pinned: 0, created_at: 0 };
+    });
 }
+
+/** 公告列表：置顶优先（后端已排序），正文清洗后用于 v-html */
+function buildNotices(session) {
+  const raw = session?.announcements;
+  const list = Array.isArray(raw) && raw.length
+    ? raw
+    : parseLegacyNotices(session?.settings);
+  return list.map((n) => ({ ...n, safeContent: sanitizeHtml(n.content || n.text || '') }));
+}
+
+/** 应用按分类分组：先按后台分类顺序，再放"其他应用"（未分类） */
+const groupedApps = computed(() => {
+  const groups = [];
+  const byCat = new Map();
+  for (const app of apps.value) {
+    const id = app.categoryId || 0;
+    if (!byCat.has(id)) byCat.set(id, []);
+    byCat.get(id).push(app);
+  }
+  for (const c of categories.value) {
+    if (byCat.has(c.id)) {
+      groups.push({ id: c.id, name: c.name, apps: byCat.get(c.id) });
+      byCat.delete(c.id);
+    }
+  }
+  // 未分类 或 分类已删除的应用
+  const other = [];
+  for (const [id, list] of byCat.entries()) if (id !== 0) other.push(...list);
+  if (byCat.has(0)) other.unshift(...byCat.get(0));
+  if (other.length) groups.push({ id: 'other', name: '其他应用', apps: other });
+  return groups;
+});
 
 async function load() {
   try {
     const [a, s] = await Promise.all([api.myApps(), api.session()]);
-    apps.value = a.apps;
+    apps.value = a.apps || [];
+    categories.value = a.categories || [];
     user.value = s.user;
     if (s.settings?.siteName) siteName.value = s.settings.siteName;
-    notices.value = parseNotices(s.settings);
+    notices.value = buildNotices(s);
   } catch { /* 已由拦截器处理 */ } finally {
     loading.value = false;
   }
@@ -172,31 +265,71 @@ onMounted(load);
 .user-caret { font-size: 10px; color: var(--text-tertiary); }
 .user-entry :deep(.header-avatar) { width: 28px; height: 28px; }
 
-/* 通知公告面板 */
-.notice-panel {
-  max-width: 100%; margin: 0 0 26px; padding: 0 20px;
+/* ===== 分区通用样式：公告区与应用区明确分界 ===== */
+.portal-section {
   background: var(--bg-surface); border: 1px solid var(--border);
-  border-left: 3px solid var(--brand-500); border-radius: var(--radius-md);
-  box-shadow: var(--shadow-1);
+  border-radius: var(--radius-md); box-shadow: var(--shadow-1);
+  padding: 18px 22px 20px; margin-bottom: 22px;
 }
-.notice-head { display: flex; align-items: center; gap: 8px; padding: 14px 0 10px; font-size: 14px; }
-.notice-head__icon {
-  width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center;
+.section-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.section-head__bar { width: 4px; height: 18px; border-radius: 2px; background: var(--brand-500); }
+.section-head__bar--apps { background: #2f8f83; }
+.section-head__icon {
+  width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center;
   background: var(--brand-500); color: #fff; font-size: 12px; font-weight: 700;
 }
-.notice-head__count { margin-left: auto; font-size: 11px; color: var(--text-tertiary); }
-.notice-list { padding-bottom: 12px; }
-.notice-item { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-top: 1px dashed var(--border-subtle); }
+.section-head__icon--apps { background: #2f8f83; }
+.section-head h2 { font-size: 16px; margin: 0; color: var(--text-primary); }
+.section-head__count { margin-left: auto; font-size: 12px; color: var(--text-tertiary); }
+.section-empty { color: var(--text-tertiary); font-size: 13px; padding: 8px 0; }
+
+/* 公告区：淡色底突出"公告"属性，与应用卡片形成对比 */
+.notice-section { border-left: 3px solid var(--brand-500); }
+.notice-list { display: flex; flex-direction: column; gap: 8px; }
+.notice-item {
+  padding: 10px 14px; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 8px); background: var(--bg-surface-2, var(--bg-page, transparent));
+}
+.notice-item--pinned { background: rgba(74, 109, 196, .07); border-color: rgba(74, 109, 196, .28); }
+.notice-item__line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pin-badge {
+  flex: none; font-size: 10px; padding: 2px 7px; border-radius: 4px;
+  background: #d97706; color: #fff; font-weight: 600;
+}
 .notice-item__tag {
   flex: none; font-size: 10px; padding: 2px 6px; border-radius: 4px;
   background: var(--brand-50); color: var(--brand-600); font-weight: 600;
 }
-.notice-item__body { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
-.notice-item__body b { color: var(--text-primary); }
-.notice-item__body span { color: var(--text-secondary); }
+.notice-item__title { color: var(--text-primary); font-size: 14px; }
+.notice-item__time { margin-left: auto; font-size: 11px; color: var(--text-tertiary); }
+.notice-item__body { margin-top: 6px; font-size: 13px; line-height: 1.7; color: var(--text-secondary); }
+.notice-item__body :deep(p) { margin: 0 0 4px; }
+.notice-item__body :deep(ul), .notice-item__body :deep(ol) { margin: 4px 0; padding-left: 20px; }
+
+/* 分区分隔线 */
+.section-divider {
+  display: flex; align-items: center; gap: 12px; margin: 4px 0 22px;
+  color: var(--text-tertiary); font-size: 12px;
+}
+.section-divider::before, .section-divider::after {
+  content: ''; flex: 1; height: 1px; background: var(--border);
+}
+
+/* 应用分组 */
+.app-group { margin-bottom: 22px; }
+.app-group:last-child { margin-bottom: 0; }
+.app-group__head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.app-group__head h3 { font-size: 14px; margin: 0; color: var(--text-primary); }
+.app-group__count {
+  font-size: 11px; color: var(--text-tertiary);
+  background: var(--bg-surface-2, transparent); border-radius: 999px; padding: 1px 8px;
+}
+
+/* 复用主题中的应用卡片样式（theme.css 定义 .app-grid/.app-card 等） */
 .portal-footer { border-top: 1px solid var(--border-subtle, #eceff5); margin-top: 24px; }
 
 @media (max-width: 760px) {
   .brand-category, .brand-divider, .user-name { display: none; }
+  .portal-section { padding: 14px; }
 }
 </style>

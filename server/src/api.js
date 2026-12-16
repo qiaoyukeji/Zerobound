@@ -225,18 +225,38 @@ router.get('/session', (req, res) => {
         minLen: safeInt(getSetting('password_min_len'), 8),
         minClasses: safeInt(getSetting('password_min_classes'), 2),
       },
-      // 门户通知公告：前端按行解析「标题|正文」，启用关闭由后台控制
+      // 门户通知公告：独立发布系统（置顶优先 + 发布时间倒序），由后台「公告管理」维护
       noticeEnabled: getSetting('notice_enabled') !== '0',
       noticeItems: getSetting('notice_items') || '',
     },
+    // 已发布公告（置顶优先），供门户展示；草稿不下发
+    announcements: listPublishedAnnouncements(),
   });
 });
+
+/** 查询前台可见公告：仅已发布，置顶优先，发布时间倒序 */
+function listPublishedAnnouncements() {
+  return db.prepare(`
+    SELECT id, title, content, pinned, created_at, updated_at FROM announcements
+    WHERE published = 1 ORDER BY pinned DESC, created_at DESC, id DESC LIMIT 50
+  `).all();
+}
 
 // ==================== 员工侧 ====================
 
 router.use(requireAuth);
 
-router.get('/my/apps', (req, res) => ok(res, { apps: getUserApps(req.user.id) }));
+router.get('/my/apps', (req, res) => {
+  const apps = getUserApps(req.user.id);
+  // 附加分类名，便于门户按分类分组展示
+  const catRows = db.prepare('SELECT id, name FROM app_categories').all();
+  const catMap = new Map(catRows.map((c) => [c.id, c.name]));
+  ok(res, {
+    apps: apps.map((a) => ({ ...a, categoryId: a.category_id || 0, categoryName: catMap.get(a.category_id || 0) || '其他应用' })),
+    categories: catRows.map((c) => ({ id: c.id, name: c.name, description: c.description, sortOrder: c.sort_order }))
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id),
+  });
+});
 router.get('/my/roles', (req, res) => ok(res, { roles: getUserRoles(req.user.id) }));
 
 router.get('/my/login-logs', (req, res) => {
@@ -635,6 +655,7 @@ function normalizeApp(body, existing = {}) {
     name: pick('name', 'name', 64) || '未命名应用',
     icon: pick('icon', 'icon', 200),
     description: pick('description', 'description', 500),
+    categoryId: body.categoryId === undefined ? safeInt(existing.category_id, 0) : Math.max(safeInt(body.categoryId, 0), 0),
     targetUrl: normalized.targetUrl,
     pathPrefix: normalized.pathPrefix,
     warning: normalized.warning,
@@ -686,12 +707,12 @@ router.post('/admin/apps', (req, res) => {
   if (a.error) return fail(res, 400, a.error);
   const now = nowSec();
   const info = db.prepare(`
-    INSERT INTO apps (name, icon, description, target_url, path_prefix, timeout_ms,
+    INSERT INTO apps (name, icon, description, category_id, target_url, path_prefix, timeout_ms,
       pass_cookie, skip_tls_verify, enabled, watermark_enabled, mask_sensitive,
       sso_enabled, sso_user_field, sso_pass_field, sso_username, sso_password_enc, sso_auto_submit,
       headers_json, upstream_proxy, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(a.name, a.icon, a.description, a.targetUrl, a.pathPrefix, a.timeoutMs,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(a.name, a.icon, a.description, a.categoryId, a.targetUrl, a.pathPrefix, a.timeoutMs,
     a.passCookie, a.skipTlsVerify, a.enabled, a.watermarkEnabled, a.maskSensitive,
     a.ssoEnabled, a.ssoUserField, a.ssoPassField, a.ssoUsername, a.ssoPasswordEnc, a.ssoAutoSubmit,
     a.headerRulesJson, a.upstreamProxy, now, now);
@@ -706,11 +727,11 @@ router.put('/admin/apps/:id', (req, res) => {
   if (!a) return fail(res, 400, '后端地址必须是合法的 HTTP/HTTPS URL');
   if (a.error) return fail(res, 400, a.error);
   db.prepare(`
-    UPDATE apps SET name=?, icon=?, description=?, target_url=?, path_prefix=?, timeout_ms=?,
+    UPDATE apps SET name=?, icon=?, description=?, category_id=?, target_url=?, path_prefix=?, timeout_ms=?,
       pass_cookie=?, skip_tls_verify=?, enabled=?, watermark_enabled=?, mask_sensitive=?,
       sso_enabled=?, sso_user_field=?, sso_pass_field=?, sso_username=?, sso_password_enc=?,
       sso_auto_submit=?, headers_json=?, upstream_proxy=?, updated_at=? WHERE id=?
-  `).run(a.name, a.icon, a.description, a.targetUrl, a.pathPrefix, a.timeoutMs,
+  `).run(a.name, a.icon, a.description, a.categoryId, a.targetUrl, a.pathPrefix, a.timeoutMs,
     a.passCookie, a.skipTlsVerify, a.enabled, a.watermarkEnabled, a.maskSensitive,
     a.ssoEnabled, a.ssoUserField, a.ssoPassField, a.ssoUsername, a.ssoPasswordEnc,
     a.ssoAutoSubmit, a.headerRulesJson, a.upstreamProxy, nowSec(), id);
@@ -719,6 +740,97 @@ router.put('/admin/apps/:id', (req, res) => {
 
 router.delete('/admin/apps/:id', (req, res) => {
   db.prepare('DELETE FROM apps WHERE id = ?').run(safeInt(req.params.id));
+  ok(res);
+});
+
+// ========== 应用分类管理 ==========
+
+router.get('/admin/categories', (req, res) => {
+  const rows = db.prepare(`
+    SELECT c.*, (SELECT COUNT(*) FROM apps a WHERE a.category_id = c.id) AS app_count
+    FROM app_categories c ORDER BY c.sort_order ASC, c.id ASC
+  `).all();
+  ok(res, { categories: rows });
+});
+
+router.post('/admin/categories', (req, res) => {
+  const name = safeStr(req.body?.name, 40);
+  if (!name) return fail(res, 400, '分类名称不能为空');
+  const now = nowSec();
+  const info = db.prepare(`
+    INSERT INTO app_categories (name, description, sort_order, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(name, safeStr(req.body?.description, 200), Math.max(safeInt(req.body?.sortOrder, 0), 0), now, now);
+  ok(res, { id: Number(info.lastInsertRowid) });
+});
+
+router.put('/admin/categories/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM app_categories WHERE id = ?').get(id)) return fail(res, 404, '分类不存在');
+  const name = safeStr(req.body?.name, 40) || '未命名分类';
+  db.prepare(`UPDATE app_categories SET name=?, description=?, sort_order=?, updated_at=? WHERE id=?`)
+    .run(name, safeStr(req.body?.description, 200), Math.max(safeInt(req.body?.sortOrder, 0), 0), nowSec(), id);
+  ok(res);
+});
+
+router.delete('/admin/categories/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  // 该分类下的应用回退为"未分类"，不删除应用本身
+  db.prepare('UPDATE apps SET category_id = 0 WHERE category_id = ?').run(id);
+  db.prepare('DELETE FROM app_categories WHERE id = ?').run(id);
+  ok(res);
+});
+
+// ========== 通知公告管理 ==========
+
+router.get('/admin/announcements', (req, res) => {
+  const rows = db.prepare(`
+    SELECT a.*, u.real_name AS author_name FROM announcements a
+    LEFT JOIN users u ON u.username = a.author
+    ORDER BY a.pinned DESC, a.created_at DESC, a.id DESC
+  `).all();
+  ok(res, { announcements: rows });
+});
+
+router.post('/admin/announcements', (req, res) => {
+  const title = safeStr(req.body?.title, 120);
+  const content = safeStr(req.body?.content, 6000);
+  if (!title) return fail(res, 400, '公告标题不能为空');
+  if (!content) return fail(res, 400, '公告正文不能为空');
+  const now = nowSec();
+  const info = db.prepare(`
+    INSERT INTO announcements (title, content, pinned, published, author, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(title, content, req.body?.pinned ? 1 : 0, req.body?.published === false ? 0 : 1,
+    String(req.user?.username || 'admin'), now, now);
+  logger.info('announcement', `发布公告「${title}」 id=${info.lastInsertRowid}`);
+  ok(res, { id: Number(info.lastInsertRowid) });
+});
+
+router.put('/admin/announcements/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM announcements WHERE id = ?').get(id)) return fail(res, 404, '公告不存在');
+  const title = safeStr(req.body?.title, 120) || '未命名公告';
+  const content = safeStr(req.body?.content, 6000);
+  if (!content) return fail(res, 400, '公告正文不能为空');
+  db.prepare(`UPDATE announcements SET title=?, content=?, published=?, updated_at=? WHERE id=?`)
+    .run(title, content, req.body?.published === false ? 0 : 1, nowSec(), id);
+  ok(res);
+});
+
+/** 置顶 / 取消置顶 */
+router.put('/admin/announcements/:id/pin', (req, res) => {
+  const id = safeInt(req.params.id);
+  const row = db.prepare('SELECT title, pinned FROM announcements WHERE id = ?').get(id);
+  if (!row) return fail(res, 404, '公告不存在');
+  const pinned = row.pinned ? 0 : 1;
+  db.prepare('UPDATE announcements SET pinned = ?, updated_at = ? WHERE id = ?').run(pinned, nowSec(), id);
+  logger.info('announcement', `公告「${row.title}」${pinned ? '已置顶' : '已取消置顶'}`);
+  ok(res, { pinned });
+});
+
+router.delete('/admin/announcements/:id', (req, res) => {
+  db.prepare('DELETE FROM announcements WHERE id = ?').run(safeInt(req.params.id));
   ok(res);
 });
 
