@@ -2,8 +2,9 @@
  * 路由与鉴权守卫
  * ------------------------------------------------------------------
  * 路由分层：
+ *   /                   产品功能介绍首页（公开）
  *   /login              登录页（公开）
- *   /                   员工应用门户（需登录）
+ *   /portal             员工应用门户（需登录）
  *   /profile            个人中心（需登录）
  *   /admin/*            管理后台（需登录 + 管理员），嵌套在 Layout 中
  *
@@ -17,8 +18,9 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { api } from './api';
 
 const routes = [
+  { path: '/', name: 'home', component: () => import('./views/Home.vue') },
   { path: '/login', name: 'login', component: () => import('./views/Login.vue') },
-  { path: '/', name: 'portal', component: () => import('./views/Portal.vue'), meta: { auth: true } },
+  { path: '/portal', name: 'portal', component: () => import('./views/Portal.vue'), meta: { auth: true } },
   { path: '/profile', name: 'profile', component: () => import('./views/Profile.vue'), meta: { auth: true } },
   {
     path: '/admin',
@@ -46,7 +48,8 @@ const router = createRouter({
 let sessionCache = null;
 
 router.beforeEach(async (to) => {
-  if (to.path === '/login') return true;
+  // 首页与登录页公开访问，其余路由统一鉴权
+  if (to.path === '/' || to.path === '/login') return true;
   if (!sessionCache) {
     try {
       sessionCache = await api.session();
@@ -55,9 +58,9 @@ router.beforeEach(async (to) => {
     }
   }
   if (!sessionCache.user) {
-    return { path: '/login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } };
+    return { path: '/login', query: { redirect: to.fullPath } };
   }
-  if (to.meta.admin && !sessionCache.user.isAdmin) return { path: '/' };
+  if (to.meta.admin && !sessionCache.user.isAdmin) return { path: '/portal' };
   return true;
 });
 

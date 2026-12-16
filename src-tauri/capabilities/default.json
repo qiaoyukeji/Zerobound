@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "零信任门户主窗口权限集",
+  "description": "御枢零信任WebVPN主窗口权限集",
   "windows": ["main"],
   "permissions": [
     "core:default",

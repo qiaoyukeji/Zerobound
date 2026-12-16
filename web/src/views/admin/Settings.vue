@@ -48,6 +48,23 @@
             </el-form>
           </el-tab-pane>
 
+          <!-- 门户公告 -->
+          <el-tab-pane label="门户公告" name="portal">
+            <el-form :model="form" label-width="170px">
+              <el-form-item label="门户显示公告">
+                <el-switch v-model="form.noticeEnabled" />
+                <span class="text-muted" style="margin-left:10px">关闭后用户门户不再展示公告栏</span>
+              </el-form-item>
+              <el-form-item label="公告内容">
+                <el-input v-model="form.noticeItems" type="textarea" :rows="8"
+                  placeholder="每行一条，格式：标题|正文" />
+              </el-form-item>
+              <el-alert type="info" :closable="false">
+                每行一条公告，用竖线「|」分隔标题与正文；最多 20 条。保存后用户刷新门户即可看到最新公告。
+              </el-alert>
+            </el-form>
+          </el-tab-pane>
+
           <!-- 传输安全 -->
           <el-tab-pane label="传输安全" name="tls">
             <el-form :model="form" label-width="170px">
@@ -185,7 +202,7 @@ const tlsKeyConfigured = ref(false);
 const tlsEnvConfigured = ref(false);
 const tab = ref('basic');
 const form = reactive({
-  siteName: '零信任应用门户', sessionHours: 8, maxFailed: 5, lockMinutes: 15,
+  siteName: '御枢零信任WebVPN', sessionHours: 8, maxFailed: 5, lockMinutes: 15,
   passwordMinLen: 8, passwordMinClasses: 2, captchaEnabled: true, logRetentionDays: 180,
   logLevel: 'info', fileLogEnabled: false,
   mfaMode: 'optional', trustedDays: 30,
@@ -193,6 +210,7 @@ const form = reactive({
   alertWebhook: '', alertWebhookType: 'wecom', alertEmail: '',
   smtpHost: '', smtpPort: 465, smtpSecure: true, smtpUser: '', smtpPass: '', smtpFrom: '',
   forceHttps: false, publicOrigin: '',
+  noticeEnabled: true, noticeItems: '',
 });
 
 async function load() {
@@ -215,6 +233,7 @@ async function load() {
       smtpSecure: s.smtpSecure !== '0', smtpUser: s.smtpUser || '',
       smtpPass: '', smtpFrom: s.smtpFrom || '',
       forceHttps: s.forceHttps === '1', publicOrigin: s.publicOrigin || '',
+      noticeEnabled: s.noticeEnabled !== '0', noticeItems: s.noticeItems || '',
     });
     tlsCertConfigured.value = Boolean(s.tlsCertConfigured);
     tlsKeyConfigured.value = Boolean(s.tlsKeyConfigured);
@@ -241,6 +260,7 @@ async function save() {
       smtpSecure: form.smtpSecure ? '1' : '0', smtpUser: form.smtpUser,
       smtpFrom: form.smtpFrom,
       forceHttps: form.forceHttps ? '1' : '0', publicOrigin: form.publicOrigin,
+      noticeEnabled: form.noticeEnabled ? '1' : '0', noticeItems: form.noticeItems,
       ...(form.smtpPass ? { smtpPass: form.smtpPass } : {}),
     });
     ElMessage.success('设置已保存');

@@ -1,4 +1,4 @@
-// 零信任应用门户 · Tauri 桌面启动器
+// 御枢零信任WebVPN · Tauri 桌面启动器
 // 职责：启动内置 Node 后端 sidecar → 探测就绪 → 打开本地 WebView 窗口 → 退出时优雅关闭后端。
 
 use std::net::{SocketAddr, TcpStream};
@@ -106,7 +106,8 @@ pub fn run() {
             let ready_handle = handle.clone();
             thread::spawn(move || {
                 if wait_until_ready(port, 15_000) {
-                    let url = format!("http://{}:{}/", host, port);
+                    // 桌面客户端直接进入登录页，避免先停留在产品介绍页
+                    let url = format!("http://{}:{}/login", host, port);
                     // 单独 clone 一份给闭包捕获，避免与外层 ready_handle（else 分支仍要用）的所有权冲突
                     let window_handle = ready_handle.clone();
                     let _ = ready_handle.run_on_main_thread(move || {
@@ -115,7 +116,7 @@ pub fn run() {
                             "main",
                             tauri::WebviewUrl::External(url.parse().unwrap()),
                         )
-                        .title("零信任应用门户")
+                        .title("御枢零信任WebVPN · 应用安全接入门户")
                         .inner_size(1280.0, 820.0)
                         .min_inner_size(940.0, 620.0)
                         .center()

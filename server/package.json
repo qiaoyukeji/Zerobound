@@ -2,7 +2,7 @@
   "name": "zero-trust-web-portal-server",
   "version": "2.1.0",
   "private": true,
-  "description": "御枢 AegisGate 零信任应用门户后端 - Express + better-sqlite3 + http-proxy-middleware",
+  "description": "御枢 AegisGate 零信任 WebVPN 应用门户后端 - Express + better-sqlite3 + http-proxy-middleware",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",

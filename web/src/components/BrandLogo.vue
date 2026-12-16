@@ -9,7 +9,7 @@
     <img class="brand-logo__mark" src="/logo-mark.svg" alt="御枢 AegisGate 标识" />
     <span v-if="variant === 'full'" class="brand-logo__text">
       <strong>{{ name }}</strong>
-      <small>AEGISGATE</small>
+      <small>AEGISGATE · ZERO TRUST WEBVPN</small>
     </span>
   </span>
 </template>
@@ -35,5 +35,8 @@ defineProps({
 .brand-logo--full .brand-logo__mark { width: 48px; height: 48px; }
 .brand-logo__text { display: flex; flex-direction: column; line-height: 1.15; }
 .brand-logo__text strong { font-size: 22px; font-weight: 700; color: var(--text-primary); letter-spacing: 1px; }
-.brand-logo__text small { font-size: 10px; font-weight: 600; letter-spacing: 3px; color: var(--brand-500); margin-top: 2px; }
+.brand-logo__text small {
+  font-size: 9px; font-weight: 600; letter-spacing: 1.4px;
+  color: var(--brand-500); margin-top: 3px; white-space: nowrap;
+}
 </style>

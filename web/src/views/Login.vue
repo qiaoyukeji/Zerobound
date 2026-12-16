@@ -1,6 +1,7 @@
 <template>
   <div class="login-page">
     <div class="login-tools">
+      <t-button variant="text" size="small" @click="router.push('/')">返回首页</t-button>
       <ThemeSwitcher />
     </div>
 
@@ -8,7 +9,7 @@
       <div class="login-brand">
         <BrandLogo variant="full" :name="siteName" />
         <h1 class="login-title"><VersionInfo variant="badge" /></h1>
-        <p>应用级零信任访问网关 · 安全接入内网业务</p>
+        <p>零信任 WebVPN 应用门户 · 安全接入内网业务</p>
       </div>
 
       <!-- 第一步：账号密码（TDesign 表单组件） -->
@@ -24,9 +25,12 @@
           </t-input>
         </t-form-item>
         <t-form-item label="验证码" name="captchaText">
-          <div class="captcha-row">
-            <t-input v-model="form.captchaText" placeholder="请输入验证码" size="large" />
-            <div class="captcha-img" v-html="captchaSvg" @click="loadCaptcha" title="点击刷新验证码" role="img" aria-label="验证码，点击刷新"></div>
+          <div class="captcha-block">
+            <div class="captcha-row">
+              <t-input v-model="form.captchaText" placeholder="请输入验证码" size="large" />
+              <div class="captcha-img" v-html="captchaSvg" @click="loadCaptcha" title="点击刷新验证码" role="img" aria-label="验证码，点击刷新"></div>
+            </div>
+            <div class="captcha-tip">看不清？点击右侧图片更换一张</div>
           </div>
         </t-form-item>
         <t-button type="submit" theme="primary" size="large" block :loading="loading">登 录</t-button>
@@ -75,7 +79,7 @@ import { clearSessionCache } from '../router';
 
 const router = useRouter();
 const route = useRoute();
-const siteName = ref('御枢');
+const siteName = ref('御枢零信任WebVPN');
 const captchaSvg = ref('');
 const captchaId = ref('');
 const loading = ref(false);
@@ -107,7 +111,7 @@ function afterLogin(extra) {
   if (extra?.mfaEnrollmentRequired) ElMessage.warning('请先完成双因素认证绑定');
   else ElMessage.success('登录成功');
   const redirect = route.query.redirect;
-  router.replace(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/');
+  router.replace(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/portal');
 }
 
 async function submit() {
@@ -164,6 +168,20 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+/* 验证码：输入框与图片留出明确间距，图片略高于输入框便于点击 */
+.captcha-block { width: 100%; }
+.captcha-row { display: flex; align-items: center; gap: 14px; }
+.captcha-row .t-input { flex: 1; min-width: 0; }
+.captcha-img {
+  width: 132px; height: 44px; flex: none; margin-left: 6px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-surface-2); overflow: hidden; cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease-standard), box-shadow var(--dur-1) var(--ease-standard);
+}
+.captcha-img:hover { border-color: var(--brand-400); box-shadow: var(--shadow-1); }
+.captcha-img svg { display: block; width: 100%; height: 100%; }
+.captcha-tip { margin-top: 8px; font-size: 11px; color: var(--text-tertiary); }
+
 .mfa-hint {
   display: flex; align-items: center; gap: 8px;
   padding: 10px 12px; margin-bottom: 16px;

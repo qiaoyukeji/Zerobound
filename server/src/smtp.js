@@ -111,7 +111,7 @@ async function sendMail(cfg) {
   const date = new Date().toUTCString();
   const subject = '=?UTF-8?B?' + b64(cfg.subject || '') + '?=';
   const lines = [
-    `From: =?UTF-8?B?${b64('零信任门户告警')}?= <${from}>`,
+    `From: =?UTF-8?B?${b64('御枢零信任WebVPN告警')}?= <${from}>`,
     `To: ${recipients.join(', ')}`,
     `Subject: ${subject}`,
     `Date: ${date}`,

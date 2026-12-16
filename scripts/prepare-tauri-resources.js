@@ -2,11 +2,11 @@
  * 打包前置脚本 · 为 Tauri 准备资源
  * ---------------------------------------------------------------
  * 1) 将 server/ 与 web/dist/ 暂存到 src-tauri/resources/app/
- * 2) 将 node.exe 复制为 sidecar：binaries/node-server-<target-triple>.exe
+ * 2) 将当前 Node 运行时复制为 sidecar：binaries/node-server-<target-triple>[.exe]
  *
- * 因为本机未安装 Rust，target triple 采用 Windows x64 通用值：
- *   x86_64-pc-windows-msvc
- * 若后续用 GNU 工具链编译，将 TRIPLE 环境变量改为 x86_64-pc-windows-gnu。
+ * triple 优先取 rustc --print host-tuple，可用 TAURI_TRIPLE 环境变量覆盖；
+ * 无 Rust 时按平台回退（Windows: x86_64-pc-windows-msvc / macOS: aarch64-apple-darwin
+ * / Linux: x86_64-unknown-linux-gnu），从而支持后续在 macOS、Linux 上打包。
  */
 'use strict';
 
@@ -33,22 +33,27 @@ function copyDir(src, dest, filter) {
   }
 }
 
+function fallbackTriple() {
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+  if (process.platform === 'win32') return arch === 'aarch64' ? 'aarch64-pc-windows-msvc' : 'x86_64-pc-windows-msvc';
+  if (process.platform === 'darwin') return `${arch}-apple-darwin`;
+  return `${arch}-unknown-linux-gnu`;
+}
+
 function detectTriple() {
   if (process.env.TAURI_TRIPLE) return process.env.TAURI_TRIPLE;
   try {
     const t = execSync('rustc --print host-tuple', { stdio: ['ignore', 'pipe', 'ignore'] })
       .toString().trim();
     if (t) return t;
-  } catch { /* 无 Rust，使用回退值 */ }
-  return 'x86_64-pc-windows-msvc';
+  } catch { /* 无 Rust，使用平台回退值 */ }
+  return fallbackTriple();
 }
 
-function findNodeExe() {
-  // 优先用当前运行时的 node.exe
-  const candidate = path.join(path.dirname(process.execPath), 'node.exe');
-  if (fs.existsSync(candidate)) return candidate;
-  if (process.platform === 'win32') return process.execPath;
-  throw new Error('未找到 node.exe，请在 Windows x64 Node 环境下运行本脚本');
+function findNodeBinary() {
+  // 直接使用当前 Node 运行时；跨平台均可用，无需依赖 node.exe 文件名
+  if (!fs.existsSync(process.execPath)) throw new Error(`未找到 Node 运行时: ${process.execPath}`);
+  return process.execPath;
 }
 
 function main() {
@@ -73,8 +78,9 @@ function main() {
   // 复制 sidecar 二进制
   fs.mkdirSync(BIN_DIR, { recursive: true });
   const triple = detectTriple();
-  const target = path.join(BIN_DIR, `node-server-${triple}.exe`);
-  fs.copyFileSync(findNodeExe(), target);
+  const ext = process.platform === 'win32' ? '.exe' : '';
+  const target = path.join(BIN_DIR, `node-server-${triple}${ext}`);
+  fs.copyFileSync(findNodeBinary(), target);
   log(`  Node sidecar 已就绪: ${path.basename(target)}`);
 
   log('资源准备完成 ✔');

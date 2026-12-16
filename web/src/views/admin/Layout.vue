@@ -31,7 +31,7 @@
         </div>
         <div class="actions">
           <ThemeSwitcher />
-          <el-button text @click="router.push('/')">返回门户</el-button>
+          <el-button text @click="router.push('/portal')">返回门户</el-button>
           <div class="header-user">
             <span class="header-avatar">{{ (me?.realName || me?.username || 'A').slice(0, 1) }}</span>
           </div>

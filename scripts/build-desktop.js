@@ -14,6 +14,8 @@
  *   node scripts/build-desktop.js --no-install  跳过工具链安装（已装好时更快）
  *   node scripts/build-desktop.js --check       只做环境自检，不安装不构建
  *   node scripts/build-desktop.js --dev         构建后启动 tauri dev 调试窗口
+ *   node scripts/build-desktop.js --portable    安装包构建后额外产出 Windows 绿色版 zip
+ *   node scripts/build-desktop.js --target=dmg  指定打包目标（见 --help 的平台映射）
  *
  * 注意：自动安装系统级工具链需要管理员权限，请用 build-desktop.bat 双击运行，
  *       或在已提权的终端中执行本脚本。
@@ -36,8 +38,19 @@ const FLAG = {
   noInstall: ARGS.includes('--no-install'),
   checkOnly: ARGS.includes('--check'),
   dev: ARGS.includes('--dev'),
+  portable: ARGS.includes('--portable'),
   help: ARGS.includes('--help') || ARGS.includes('-h'),
 };
+
+// 跨平台打包目标映射。macOS/Linux 只需在对应系统安装 Rust 与系统依赖，
+// 无需改动源码即可产出对应格式；Windows 绿色版由 build-portable.js 生成。
+const TARGETS = {
+  win32: ['nsis', 'msi', 'portable'],
+  darwin: ['app', 'dmg'],
+  linux: ['deb', 'rpm', 'appimage'],
+};
+const targetArg = ARGS.find((a) => a.startsWith('--target=')) || ARGS[ARGS.indexOf('--target') + 1];
+const TARGET = targetArg && !targetArg.startsWith('--') ? targetArg : '';
 
 const CARGO_BIN = path.join(os.homedir(), '.cargo', 'bin');
 process.env.PATH = [CARGO_BIN, process.env.PATH || ''].join(path.delimiter);
@@ -227,7 +240,7 @@ async function ensureWebView2(env) {
 /* ------------------------------ 主流程 ------------------------------ */
 function help() {
   console.log(`
-零信任应用门户 · 一键构建脚本
+御枢零信任WebVPN · 一键构建脚本
 
 用法：
   node scripts/build-desktop.js [选项]
@@ -236,6 +249,12 @@ function help() {
   --no-install   跳过工具链自动安装（适合已装好 Rust/MSVC 的环境）
   --check        只做环境自检，不安装、不构建
   --dev          构建前置步骤完成后启动 tauri dev 调试窗口（不产出安装包）
+  --portable     Windows 安装包构建后，额外产出免安装绿色版 zip
+  --target=NAME  指定打包目标（默认沿用 tauri.conf.json 的 nsis）
+                 Windows: nsis / msi / portable
+                 macOS:   app / dmg
+                 Linux:   deb / rpm / appimage
+                 注意：跨平台产物须在对应操作系统上构建。
   -h, --help     显示本帮助
 
 推荐：直接双击项目根目录的 build-desktop.bat（自动提权）。
@@ -245,8 +264,12 @@ function help() {
 async function main() {
   if (FLAG.help) { help(); return; }
 
-  console.log(`\n${C.bold}零信任应用门户 · 桌面版一键构建${C.reset}`);
+  console.log(`\n${C.bold}御枢零信任WebVPN · 桌面版一键构建${C.reset}`);
   console.log(`项目目录：${ROOT}`);
+  if (TARGET && !TARGETS[process.platform].includes(TARGET)) {
+    throw new Error(`当前平台 ${process.platform} 不支持目标 ${TARGET}；可用：${TARGETS[process.platform].join(' / ')}`);
+  }
+  if (TARGET) info(`指定打包目标：${TARGET}`);
 
   step('环境自检');
   const env = detect();
@@ -300,18 +323,29 @@ async function main() {
     return;
   }
 
-  step('编译桌面安装包');
-  npm(['run', 'tauri', 'build']);
+  if (TARGET === 'portable') {
+    step('构建 Windows 绿色版');
+    run(process.execPath, ['scripts/build-portable.js']);
+  } else {
+    step('编译桌面安装包');
+    const buildArgs = ['run', 'tauri', 'build'];
+    if (TARGET) buildArgs.push('--', '--target', TARGET);
+    npm(buildArgs);
+    if (FLAG.portable && process.platform === 'win32') {
+      step('构建 Windows 绿色版');
+      run(process.execPath, ['scripts/build-portable.js']);
+    }
+  }
 
   // 产物汇总
   console.log(`\n${C.bold}构建产物${C.reset}`);
   const bundleRoot = path.join(TAURI, 'target', 'release', 'bundle');
   const found = [];
-  for (const sub of ['msi', 'nsis']) {
+  for (const sub of ['msi', 'nsis', 'dmg', 'app', 'deb', 'rpm', 'appimage']) {
     const dir = path.join(bundleRoot, sub);
     if (!exists(dir)) continue;
     for (const f of fs.readdirSync(dir)) {
-      if (/\.(msi|exe)$/i.test(f)) {
+      if (/\.(msi|exe|dmg|deb|rpm|appimage|AppImage)$/i.test(f)) {
         const fp = path.join(dir, f);
         found.push({ path: fp, size: (fs.statSync(fp).size / 1024 / 1024).toFixed(1) });
       }
@@ -324,7 +358,7 @@ async function main() {
   }
 
   console.log(`\n${C.green}${C.bold}全部完成 ✔${C.reset}`);
-  console.log(`${C.dim}安装包默认位于：src-tauri/target/release/bundle/（msi 与 nsis 两种）${C.reset}`);
+  console.log(`${C.dim}安装包默认位于：src-tauri/target/release/bundle/；绿色版位于：dist-portable/${C.reset}`);
   console.log(`${C.dim}初始管理员：admin / Admin@123456，首次登录请立即改密。${C.reset}`);
 }
 

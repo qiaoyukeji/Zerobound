@@ -272,7 +272,7 @@ addColumnIfMissing('apps', 'upstream_proxy', "TEXT NOT NULL DEFAULT ''");
 })();
 
 const defaultSettings = {
-  site_name: '御枢',
+  site_name: '御枢零信任WebVPN',
   session_hours: String(config.sessionHours),
   max_failed: String(config.maxFailed),
   lock_minutes: String(config.lockMinutes),
@@ -302,6 +302,9 @@ const defaultSettings = {
   public_origin: '',
   https_cert: '',
   https_key: '',
+  // 门户通知公告：enabled 控制是否展示；items 每行一条，格式为「标题|正文」
+  notice_enabled: '1',
+  notice_items: '欢迎使用御枢零信任WebVPN|内网应用统一经本门户鉴权访问，请勿共享账号。\n安全提醒|离开工位请锁屏；发现异常访问请及时联系网信部门。',
 };
 
 const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
@@ -326,9 +329,11 @@ function setSetting(key, value) {
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
 }
 
-// 幂等品牌迁移：若站点名仍是历史默认值，升级为新品牌名「御枢」；用户自定义过的名称保持不变。
+// 幂等品牌迁移：历史默认站点名升级为带功能描述的新名称「御枢零信任WebVPN」；
+// 用户自定义过的名称保持不变。
 try {
-  if (getSetting('site_name') === '零信任应用门户') setSetting('site_name', '御枢');
+  const legacyNames = ['零信任应用门户', '御枢'];
+  if (legacyNames.includes(getSetting('site_name'))) setSetting('site_name', '御枢零信任WebVPN');
 } catch { /* 迁移失败不影响启动 */ }
 
 function nowSec() {

@@ -87,9 +87,9 @@ const APP_VERSION = require('../package.json').version;
 router.get('/version', (req, res) => {
   ok(res, {
     version: APP_VERSION,
-    brand: '御枢',
+    brand: '御枢零信任WebVPN',
     brandEn: 'AegisGate',
-    product: '零信任应用门户',
+    product: '零信任 WebVPN 应用门户',
     edition: '企业增强版',
     buildDate: '2026-12-16',
     server: 'Node.js ' + process.version,
@@ -218,13 +218,16 @@ router.get('/session', (req, res) => {
       forceMfa: Boolean(user.force_mfa),
     } : null,
     settings: {
-      siteName: getSetting('site_name') || '零信任应用门户',
+      siteName: getSetting('site_name') || '御枢零信任WebVPN',
       captchaEnabled: getSetting('captcha_enabled') === '1',
       mfaMode: getSetting('mfa_mode') || 'optional',
       passwordRules: {
         minLen: safeInt(getSetting('password_min_len'), 8),
         minClasses: safeInt(getSetting('password_min_classes'), 2),
       },
+      // 门户通知公告：前端按行解析「标题|正文」，启用关闭由后台控制
+      noticeEnabled: getSetting('notice_enabled') !== '0',
+      noticeItems: getSetting('notice_items') || '',
     },
   });
 });
@@ -931,6 +934,8 @@ const SETTING_MAP = {
   smtpFrom: 'smtp_from',
   forceHttps: 'force_https',
   publicOrigin: 'public_origin',
+  noticeEnabled: 'notice_enabled',
+  noticeItems: 'notice_items',
 };
 
 // 每项设置的类型与合法范围。校验失败应拒绝写入，避免脏配置破坏登录/锁定链路。
@@ -960,6 +965,8 @@ const SETTING_RULES = {
   smtpFrom: { type: 'str', min: 0, max: 200 },
   forceHttps: { type: 'enum', values: ['0', '1'] },
   publicOrigin: { type: 'str', min: 0, max: 253 },
+  noticeEnabled: { type: 'enum', values: ['0', '1'] },
+  noticeItems: { type: 'str', min: 0, max: 4000 },
 };
 
 function validateSetting(apiKey, raw) {

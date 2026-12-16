@@ -1,6 +1,6 @@
-# 御枢 AegisGate · 部署与安装文档
+# 御枢零信任WebVPN · 部署与安装文档
 
-本文档覆盖三种使用方式：**服务端部署**（Web 访问）、**本机开发调试**、**Windows 桌面客户端打包与安装**。
+本文档覆盖三种使用方式：**服务端部署**（Web 访问）、**本机开发调试**、**桌面客户端打包与安装**（Windows 安装包 / Windows 绿色版，并预留 macOS、Linux 目标）。
 
 ---
 
@@ -141,6 +141,8 @@ npm run check          # 环境自检：Rust / MSVC / WebView2
 node scripts/build-desktop.js            # 完整构建（自动补齐工具链）
 node scripts/build-desktop.js --no-install  # 已装好工具链时跳过安装，更快
 node scripts/build-desktop.js --dev      # 构建前置步骤 + 启动调试窗口
+node scripts/build-desktop.js --portable # 安装包 + Windows 绿色版 zip
+npm run build:portable                   # 仅打包绿色版（已有 release 主程序时）
 node scripts/build-desktop.js --help     # 查看帮助
 ```
 
@@ -162,23 +164,45 @@ node scripts/build-desktop.js --help     # 查看帮助
 ### 5.2 构建产物
 
 ```
-src-tauri/target/release/bundle/nsis/御枢_2.1.0_x64-setup.exe
+src-tauri/target/release/bundle/nsis/御枢零信任WebVPN_2.1.0_x64-setup.exe
+dist-portable/御枢零信任WebVPN-v2.1.0-win-x64-green.zip
 ```
 
 安装包默认仅打 NSIS（Windows 安装程序），因中文产品名在 WiX/MSI 下存在兼容问题。核心程序为 `src-tauri/target/release/ztportal.exe`。
 
+绿色版解压即可用，目录内含主程序、Node sidecar、`resources/app` 运行时资源、`启动.bat` 与 `使用说明.txt`；数据库写入当前用户 AppData 目录，不写注册表。
+
 ### 5.3 客户端工作原理
 
 - Tauri（Rust）启动时以随机端口拉起内置 Node sidecar（即后端服务）。
-- 待 `/healthz` 就绪后，创建 WebView 窗口加载 `http://127.0.0.1:<随机端口>`。
+- 待 `/healthz` 就绪后，创建 WebView 窗口加载 `http://127.0.0.1:<随机端口>/login`（桌面端直接进入登录页；浏览器访问根路径会先看到产品功能介绍页）。
 - 用户看到的是原生窗口体验，实际运行的仍是同一套后端 + 前端。
 
 ### 5.4 安装与使用
 
-1. 双击 `御枢_2.1.0_x64-setup.exe` 安装。
+1. 双击 `御枢零信任WebVPN_2.1.0_x64-setup.exe` 安装（绿色版则解压后运行 `启动.bat`）。
 2. 首次启动会自动解压并启动本地服务（约 1–3 秒）。
 3. 使用与 Web 版相同的账号密码登录；服务端地址为本机回环，无需额外配置。
 4. 卸载：通过「控制面板 / 设置 → 应用」正常卸载即可。
+
+### 5.5 macOS / Linux 打包（已预留）
+
+代码与脚本已做平台适配：`scripts/prepare-tauri-resources.js` 会按当前平台自动选择 Node sidecar 后缀与 target triple，
+`scripts/build-desktop.js` 通过 `--target` 指定打包格式。只需在对应系统安装 Rust 与系统 WebView 依赖，即可构建：
+
+```bash
+# macOS：应用包 / dmg
+node scripts/build-desktop.js --target=app
+node scripts/build-desktop.js --target=dmg
+
+# Linux：deb / rpm / AppImage
+node scripts/build-desktop.js --target=deb
+node scripts/build-desktop.js --target=rpm
+node scripts/build-desktop.js --target=appimage
+```
+
+目标映射写在 `scripts/build-desktop.js` 的 `TARGETS` 常量中；不在当前平台支持列表内的目标会直接报错提示，不会误构建。
+如果要在 macOS Apple Silicon 上打包，可设置 `TAURI_TRIPLE=aarch64-apple-darwin` 覆盖自动探测。
 
 ---
 

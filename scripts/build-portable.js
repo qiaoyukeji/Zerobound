@@ -1,0 +1,127 @@
+/**
+ * Windows 绿色版（免安装便携包）打包脚本
+ * ------------------------------------------------------------------
+ * 与 NSIS 安装包共用同一套运行时资源，只是不写入注册表、不创建开始菜单：
+ *
+ *   御枢零信任WebVPN-vX.Y.Z-win-x64-green/
+ *     ztportal.exe                        主程序
+ *     node-server-<triple>.exe           Node 后端 sidecar
+ *     resources/app/server/...           后端源码与依赖
+ *     resources/app/web/dist/...         前端静态产物
+ *     启动.bat                            一键启动
+ *     使用说明.txt
+ *
+ * 前置条件：已执行 node scripts/build-desktop.js --no-install 产出 release 主程序。
+ * 用法：node scripts/build-portable.js [--no-zip]
+ */
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const ROOT = path.resolve(__dirname, '..');
+const TAURI = path.join(ROOT, 'src-tauri');
+const RELEASE = path.join(TAURI, 'target', 'release');
+const RESOURCES = path.join(TAURI, 'resources', 'app');
+const VERSION = require('../package.json').version;
+const OUT_ROOT = path.join(ROOT, 'dist-portable');
+const DIR_NAME = `御枢零信任WebVPN-v${VERSION}-win-x64-green`;
+const OUT_DIR = path.join(OUT_ROOT, DIR_NAME);
+const ARGS = process.argv.slice(2);
+const NO_ZIP = ARGS.includes('--no-zip');
+
+function log(m) { console.log('[green]', m); }
+function fail(m) { console.error('[green] 失败:', m); process.exit(1); }
+function copyDir(src, dest) {
+  if (!fs.existsSync(src)) fail(`源目录不存在: ${src}`);
+  fs.mkdirSync(dest, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, e.name);
+    const d = path.join(dest, e.name);
+    if (e.isDirectory()) copyDir(s, d);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+function main() {
+  if (process.platform !== 'win32') fail('绿色版脚本目前仅支持 Windows；macOS/Linux 请使用 --target appimage|dmg|deb');
+
+  const exe = path.join(RELEASE, 'ztportal.exe');
+  if (!fs.existsSync(exe)) fail(`未找到主程序 ${exe}，请先运行 node scripts/build-desktop.js --no-install`);
+  if (!fs.existsSync(path.join(RESOURCES, 'server', 'src', 'index.js'))) {
+    fail('未找到运行时资源，请先执行 node scripts/prepare-tauri-resources.js');
+  }
+
+  // 清理旧目录（仅本脚本产物目录，安全范围明确）
+  fs.mkdirSync(OUT_ROOT, { recursive: true });
+  if (fs.existsSync(OUT_DIR)) fs.rmSync(OUT_DIR, { recursive: true, force: true });
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  log(`输出目录: ${OUT_DIR}`);
+
+  // 主程序与 sidecar
+  fs.copyFileSync(exe, path.join(OUT_DIR, 'ztportal.exe'));
+  const binDir = path.join(TAURI, 'binaries');
+  const sidecars = fs.existsSync(binDir)
+    ? fs.readdirSync(binDir).filter((f) => f.startsWith('node-server-') && /\.exe$/i.test(f))
+    : [];
+  if (!sidecars.length) fail('未找到 node-server sidecar，请先执行 prepare-tauri-resources.js');
+  for (const s of sidecars) fs.copyFileSync(path.join(binDir, s), path.join(OUT_DIR, s));
+  log(`已复制主程序与 ${sidecars.length} 个 sidecar`);
+
+  // 运行时资源（后端 + 前端产物）
+  copyDir(RESOURCES, path.join(OUT_DIR, 'resources', 'app'));
+  log('已复制后端与前端静态资源');
+
+  // 启动脚本
+  const bat = [
+    '@echo off',
+    'chcp 65001 >nul',
+    'cd /d "%~dp0"',
+    'title 御枢零信任WebVPN',
+    'start "" ".\\ztportal.exe"',
+    '',
+  ].join('\r\n');
+  fs.writeFileSync(path.join(OUT_DIR, '启动.bat'), Buffer.from(bat, 'utf8'));
+
+  const readme = [
+    '御枢零信任WebVPN · Windows 绿色版',
+    '========================================',
+    '',
+    '启动：双击「启动.bat」（或直接运行 ztportal.exe）。',
+    '退出：关闭应用窗口，后端进程会随之结束。',
+    '',
+    '目录说明：',
+    '  ztportal.exe                 主程序（内嵌 WebView）',
+    '  node-server-*.exe            Node 后端',
+    '  resources/app/server         后端源码与依赖',
+    '  resources/app/web/dist       前端静态产物',
+    '',
+    '数据：数据库存放在当前用户的 AppData 目录，不随绿色包移动；',
+    '      如需迁移数据，请复制 %APPDATA%\\com.workbuddy.ztportal 下的 portal.db。',
+    '',
+    '默认管理员：admin / Admin@123456（首次登录后请立即修改密码）。',
+    '版本：' + VERSION,
+    '',
+  ].join('\r\n');
+  fs.writeFileSync(path.join(OUT_DIR, '使用说明.txt'), Buffer.from(readme, 'utf8'));
+
+  if (NO_ZIP) {
+    log('已跳过压缩（--no-zip）');
+  } else {
+    const zip = path.join(OUT_ROOT, `${DIR_NAME}.zip`);
+    if (fs.existsSync(zip)) fs.rmSync(zip, { force: true });
+    // PowerShell 的 Compress-Archive 为 Windows 内置能力，无需额外依赖
+    const ps = spawnSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `Compress-Archive -LiteralPath "${OUT_DIR}" -DestinationPath "${zip}" -CompressionLevel Optimal -Force`,
+    ], { cwd: ROOT, encoding: 'utf8' });
+    if (ps.status !== 0) fail(`压缩失败：${(ps.stderr || '').trim() || '未知错误'}`);
+    log(`压缩包: ${zip}`);
+  }
+
+  const size = fs.statSync(path.join(OUT_DIR, 'ztportal.exe')).size / 1024 / 1024;
+  log(`完成 ✔ 主程序 ${size.toFixed(1)} MB`);
+}
+
+try { main(); } catch (e) { fail(e.message || String(e)); }
