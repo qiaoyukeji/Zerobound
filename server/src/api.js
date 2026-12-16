@@ -87,8 +87,8 @@ const APP_VERSION = require('../package.json').version;
 router.get('/version', (req, res) => {
   ok(res, {
     version: APP_VERSION,
-    brand: '御枢零信任WebVPN',
-    brandEn: 'AegisGate',
+    brand: '零界零信任WebVPN',
+    brandEn: 'Zerobound',
     product: '零信任 WebVPN 应用门户',
     edition: '企业增强版',
     buildDate: '2026-12-16',
@@ -218,7 +218,7 @@ router.get('/session', (req, res) => {
       forceMfa: Boolean(user.force_mfa),
     } : null,
     settings: {
-      siteName: getSetting('site_name') || '御枢零信任WebVPN',
+      siteName: getSetting('site_name') || '零界零信任WebVPN',
       captchaEnabled: getSetting('captcha_enabled') === '1',
       mfaMode: getSetting('mfa_mode') || 'optional',
       passwordRules: {

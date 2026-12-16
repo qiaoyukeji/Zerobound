@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------
  * 与 NSIS 安装包共用同一套运行时资源，只是不写入注册表、不创建开始菜单：
  *
- *   御枢零信任WebVPN-vX.Y.Z-win-x64-green/
+ *   零界零信任WebVPN-vX.Y.Z-win-x64-green/
  *     ztportal.exe                        主程序
  *     node-server-<triple>.exe           Node 后端 sidecar
  *     resources/app/server/...           后端源码与依赖
@@ -26,7 +26,7 @@ const RELEASE = path.join(TAURI, 'target', 'release');
 const RESOURCES = path.join(TAURI, 'resources', 'app');
 const VERSION = require('../package.json').version;
 const OUT_ROOT = path.join(ROOT, 'dist-portable');
-const DIR_NAME = `御枢零信任WebVPN-v${VERSION}-win-x64-green`;
+const DIR_NAME = `零界零信任WebVPN-v${VERSION}-win-x64-green`;
 const OUT_DIR = path.join(OUT_ROOT, DIR_NAME);
 const ARGS = process.argv.slice(2);
 const NO_ZIP = ARGS.includes('--no-zip');
@@ -78,14 +78,14 @@ function main() {
     '@echo off',
     'chcp 65001 >nul',
     'cd /d "%~dp0"',
-    'title 御枢零信任WebVPN',
+    'title 零界零信任WebVPN',
     'start "" ".\\ztportal.exe"',
     '',
   ].join('\r\n');
   fs.writeFileSync(path.join(OUT_DIR, '启动.bat'), Buffer.from(bat, 'utf8'));
 
   const readme = [
-    '御枢零信任WebVPN · Windows 绿色版',
+    '零界零信任WebVPN · Windows 绿色版',
     '========================================',
     '',
     '启动：双击「启动.bat」（或直接运行 ztportal.exe）。',

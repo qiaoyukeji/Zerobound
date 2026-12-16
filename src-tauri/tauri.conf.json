@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "御枢零信任WebVPN",
+  "productName": "零界零信任WebVPN",
   "version": "2.1.0",
   "identifier": "com.workbuddy.ztportal",
   "build": {
@@ -29,8 +29,8 @@
     "externalBin": ["binaries/node-server"],
     "copyright": "Copyright 2026",
     "category": "Utility",
-    "shortDescription": "御枢 AegisGate · 零信任 WebVPN 应用门户",
-    "longDescription": "御枢 AegisGate 零信任 WebVPN 应用门户桌面客户端，提供统一登录、权限鉴权与内网应用反向代理安全接入。",
+    "shortDescription": "零界 Zerobound · 零信任 WebVPN 应用门户",
+    "longDescription": "零界 Zerobound 零信任 WebVPN 应用门户桌面客户端，提供统一登录、权限鉴权与内网应用反向代理安全接入。",
     "windows": {
       "certificateThumbprint": null,
       "digestAlgorithm": "sha256",

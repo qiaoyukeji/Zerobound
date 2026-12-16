@@ -2,7 +2,7 @@
   "name": "ztportal-desktop",
   "version": "2.1.0",
   "private": true,
-  "description": "御枢 AegisGate · 零信任 WebVPN 应用门户 Tauri 桌面客户端",
+  "description": "零界 Zerobound · 零信任 WebVPN 应用门户 Tauri 桌面客户端",
   "scripts": {
     "icons": "node scripts/generate-icons.js",
     "prepare:res": "node scripts/prepare-tauri-resources.js",

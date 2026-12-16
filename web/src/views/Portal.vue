@@ -105,7 +105,7 @@ const apps = ref([]);
 const user = ref(null);
 const loading = ref(true);
 const notices = ref([]);
-const siteName = ref('御枢零信任WebVPN');
+const siteName = ref('零界零信任WebVPN');
 
 // 优先展示真实姓名，未填写时回退到账号
 const displayName = computed(() => user.value?.realName || user.value?.username || '用户');

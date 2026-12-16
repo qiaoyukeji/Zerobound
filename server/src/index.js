@@ -150,7 +150,7 @@ server.on('upgrade', upgradeHandler);
 
 server.listen(config.port, config.host, () => {
   const scheme = tls ? 'https' : 'http';
-  logger.info('start', `御枢零信任WebVPN · 应用安全接入门户已启动: ${scheme}://${config.host}:${config.port}`);
+  logger.info('start', `零界零信任WebVPN · 应用安全接入门户已启动: ${scheme}://${config.host}:${config.port}`);
   logger.info('start', `数据库引擎: ${engine}`);
   logger.debug('start', `数据库: ${config.dbPath}`);
   logger.debug('start', `前端目录: ${config.staticDir}`);

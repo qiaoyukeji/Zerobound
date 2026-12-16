@@ -1,4 +1,4 @@
-# 御枢零信任WebVPN · 部署与安装文档
+# 零界零信任WebVPN · 部署与安装文档
 
 本文档覆盖三种使用方式：**服务端部署**（Web 访问）、**本机开发调试**、**桌面客户端打包与安装**（Windows 安装包 / Windows 绿色版，并预留 macOS、Linux 目标）。
 
@@ -76,7 +76,7 @@ http://<服务器IP>:8080/login
 
 ```ini
 [Unit]
-Description=AegisGate Zero Trust Portal
+Description=Zerobound Zero Trust Portal
 After=network.target
 
 [Service]
@@ -164,8 +164,8 @@ node scripts/build-desktop.js --help     # 查看帮助
 ### 5.2 构建产物
 
 ```
-src-tauri/target/release/bundle/nsis/御枢零信任WebVPN_2.1.0_x64-setup.exe
-dist-portable/御枢零信任WebVPN-v2.1.0-win-x64-green.zip
+src-tauri/target/release/bundle/nsis/零界零信任WebVPN_2.1.0_x64-setup.exe
+dist-portable/零界零信任WebVPN-v2.1.0-win-x64-green.zip
 ```
 
 安装包默认仅打 NSIS（Windows 安装程序），因中文产品名在 WiX/MSI 下存在兼容问题。核心程序为 `src-tauri/target/release/ztportal.exe`。
@@ -180,7 +180,7 @@ dist-portable/御枢零信任WebVPN-v2.1.0-win-x64-green.zip
 
 ### 5.4 安装与使用
 
-1. 双击 `御枢零信任WebVPN_2.1.0_x64-setup.exe` 安装（绿色版则解压后运行 `启动.bat`）。
+1. 双击 `零界零信任WebVPN_2.1.0_x64-setup.exe` 安装（绿色版则解压后运行 `启动.bat`）。
 2. 首次启动会自动解压并启动本地服务（约 1–3 秒）。
 3. 使用与 Web 版相同的账号密码登录；服务端地址为本机回环，无需额外配置。
 4. 卸载：通过「控制面板 / 设置 → 应用」正常卸载即可。

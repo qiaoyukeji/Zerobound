@@ -1,4 +1,4 @@
-# 御枢 AegisGate · 技术栈与功能实现说明
+# 零界 Zerobound · 技术栈与功能实现说明
 
 本文档面向开发者，说明系统架构、技术选型、各功能模块的实现原理与关键代码位置。与 [`README.md`](README.md)（产品介绍）和 [`DEPLOY.md`](DEPLOY.md)（部署）配套阅读。
 
@@ -158,7 +158,7 @@
 | `api.js` | axios 封装，统一 baseURL、错误处理与会话失效跳转 |
 | `theme.js` / `theme.css` | 主题初始化（防闪烁）、明暗令牌、Fluent 视觉规范 |
 | `tdesign.css` | TDesign → Fluent 令牌桥接，保证两套组件视觉一致 |
-| `version.js` / `VersionInfo.vue` | 品牌与版本信息（御枢 AegisGate v2.1.0），左上角徽标 + 页脚完整信息 |
+| `version.js` / `VersionInfo.vue` | 品牌与版本信息（零界 Zerobound v2.1.0），左上角徽标 + 页脚完整信息 |
 | `BrandLogo.vue` | 统一品牌标识（mark / full 两种形态） |
 | `HelpTip.vue` | TDesign Tooltip 实现的字段说明提示，全站按钮/板块旁解释 |
 | `views/Login.vue` | **TDesign 示范页**：t-form / t-input / t-button / t-checkbox + 两步登录（密码 → MFA） |
@@ -171,7 +171,7 @@
 ## 5. 桌面客户端实现（`src-tauri/`）
 
 - `src/lib.rs`：Rust 启动器。启动 Node sidecar（内置后端）→ 随机端口 → 轮询 `/healthz` 就绪 → 主线程创建 WebView 窗口加载 `http://127.0.0.1:<port>`。
-- `tauri.conf.json`：产品名「御枢」，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
+- `tauri.conf.json`：产品名「零界」，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
 - `scripts/prepare-tauri-resources.js`：打包前把 `server/`、`web/dist/`、`package.json` 等拷贝到 `src-tauri/resources/app`。
 - `scripts/build-desktop.js`：一键脚本（环境自检 → 工具链安装 → 依赖 → 图标/前端构建 → 资源暂存 → Tauri 打包），内置国内镜像。
 

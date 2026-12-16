@@ -1,4 +1,4 @@
-// 御枢零信任WebVPN · Tauri 桌面启动器
+// 零界零信任WebVPN · Tauri 桌面启动器
 // 职责：启动内置 Node 后端 sidecar → 探测就绪 → 打开本地 WebView 窗口 → 退出时优雅关闭后端。
 
 use std::net::{SocketAddr, TcpStream};
@@ -116,7 +116,7 @@ pub fn run() {
                             "main",
                             tauri::WebviewUrl::External(url.parse().unwrap()),
                         )
-                        .title("御枢零信任WebVPN · 应用安全接入门户")
+                        .title("零界零信任WebVPN · 应用安全接入门户")
                         .inner_size(1280.0, 820.0)
                         .min_inner_size(940.0, 620.0)
                         .center()

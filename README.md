@@ -1,16 +1,16 @@
-# 御枢零信任WebVPN · 应用安全接入门户
+# 零界零信任WebVPN · 应用安全接入门户
 
 > **御**（防御、守护）· **枢**（枢纽、中枢）—— 守护内网应用接入的安全枢纽。
 >
 > 一套部署在内网、可访问公网的 **应用级零信任访问网关（WebVPN）**。员工只需一个统一入口完成身份认证与授权，即可安全访问各类内网 Web 应用；管理员通过细粒度 RBAC、访问策略、MFA、审计与告警对所有访问进行持续管控。同时提供基于 Tauri 的 Windows 桌面客户端。
 
-![御枢 AegisGate](web/public/logo-full.svg)
+![零界 Zerobound](web/public/logo-full.svg)
 
 ---
 
 ## 一、它解决什么问题
 
-传统 VPN 一旦接入，终端往往获得整个内网网段的访问能力，权限粗放、难以审计。御枢把访问控制下沉到**每一个应用**：
+传统 VPN 一旦接入，终端往往获得整个内网网段的访问能力，权限粗放、难以审计。零界把访问控制下沉到**每一个应用**：
 
 - **先认证、后授权、再连接**：每个代理请求都实时校验会话、应用授权与访问策略，而不是一次登录放行所有流量。
 - **用应用而不是网络做边界**：用户只看到被授权的应用，访问粒度到单个 Web 应用。
@@ -67,7 +67,7 @@
 │   │   └── config.js             # 环境变量配置
 │   └── data/                     # SQLite 数据库（运行时生成，勿提交）
 ├── web/                          # 前端（Vue3 + Vite）
-│   ├── public/logo-*.svg         # 品牌 Logo（御枢 AegisGate）
+│   ├── public/logo-*.svg         # 品牌 Logo（零界 Zerobound）
 │   └── src/
 │       ├── views/                # 登录、门户、个人中心、管理后台各页
 │       ├── components/           # BrandLogo / VersionInfo / HelpTip / ThemeSwitcher
@@ -119,7 +119,7 @@ npm run dev
 
 ## 七、品牌说明
 
-产品名称 **御枢零信任WebVPN（AegisGate）**："御"取守护、防御之意（对应零信任的持续验证），"枢"指枢纽、中枢（对应统一应用入口与网关）；后缀"零信任WebVPN"直接说明产品形态，避免只看到"御枢"无法判断用途。Logo 为盾形内嵌接入枢纽，象征"守护内网应用接入的安全中枢"。品牌资源位于 `web/public/logo-mark.svg`、`web/public/logo-full.svg`。
+产品名称 **零界零信任WebVPN（Zerobound）**："零"取自零信任（Never Trust, Always Verify），"界"指网络访问边界——产品以应用级零信任重建访问边界，取代传统 VPN 一旦接入即全网打通的粗放模式；英文名 Zerobound = Zero（零信任）+ bound（边界），与中文名呼应。后缀"零信任WebVPN"直接说明产品形态，确保一眼看懂用途。Logo 为盾形内嵌接入枢纽，象征"以零信任守护内网应用接入边界"。品牌资源位于 `web/public/logo-mark.svg`、`web/public/logo-full.svg`。
 
 访问路径：浏览器打开根路径 `/` 首先看到**产品功能介绍页**，点击"登录门户"进入 `/login`；登录成功后进入 `/portal` 应用门户。桌面客户端启动后直接进入登录页。
 

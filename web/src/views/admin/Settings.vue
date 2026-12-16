@@ -202,7 +202,7 @@ const tlsKeyConfigured = ref(false);
 const tlsEnvConfigured = ref(false);
 const tab = ref('basic');
 const form = reactive({
-  siteName: '御枢零信任WebVPN', sessionHours: 8, maxFailed: 5, lockMinutes: 15,
+  siteName: '零界零信任WebVPN', sessionHours: 8, maxFailed: 5, lockMinutes: 15,
   passwordMinLen: 8, passwordMinClasses: 2, captchaEnabled: true, logRetentionDays: 180,
   logLevel: 'info', fileLogEnabled: false,
   mfaMode: 'optional', trustedDays: 30,

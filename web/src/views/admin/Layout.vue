@@ -3,7 +3,7 @@
     <el-aside :width="collapsed ? '64px' : '208px'" class="admin-sidebar">
       <div class="logo">
         <BrandLogo variant="mark" />
-        <span v-if="!collapsed">御枢</span>
+        <span v-if="!collapsed">零界</span>
         <VersionInfo v-if="!collapsed" variant="badge" />
       </div>
       <el-menu :default-active="route.path" router :collapse="collapsed" :collapse-transition="true">

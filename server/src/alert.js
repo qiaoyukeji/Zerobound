@@ -97,7 +97,7 @@ async function sendEmail(alert, text) {
     user, pass,
     from: getSetting('smtp_from') || user,
     to,
-    subject: `[御枢零信任WebVPN] ${alert.title}`,
+    subject: `[零界零信任WebVPN] ${alert.title}`,
     text,
     timeout: 8000,
   });

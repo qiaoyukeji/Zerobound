@@ -240,7 +240,7 @@ async function ensureWebView2(env) {
 /* ------------------------------ 主流程 ------------------------------ */
 function help() {
   console.log(`
-御枢零信任WebVPN · 一键构建脚本
+零界零信任WebVPN · 一键构建脚本
 
 用法：
   node scripts/build-desktop.js [选项]
@@ -264,7 +264,7 @@ function help() {
 async function main() {
   if (FLAG.help) { help(); return; }
 
-  console.log(`\n${C.bold}御枢零信任WebVPN · 桌面版一键构建${C.reset}`);
+  console.log(`\n${C.bold}零界零信任WebVPN · 桌面版一键构建${C.reset}`);
   console.log(`项目目录：${ROOT}`);
   if (TARGET && !TARGETS[process.platform].includes(TARGET)) {
     throw new Error(`当前平台 ${process.platform} 不支持目标 ${TARGET}；可用：${TARGETS[process.platform].join(' / ')}`);

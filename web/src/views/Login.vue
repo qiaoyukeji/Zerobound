@@ -79,7 +79,7 @@ import { clearSessionCache } from '../router';
 
 const router = useRouter();
 const route = useRoute();
-const siteName = ref('御枢零信任WebVPN');
+const siteName = ref('零界零信任WebVPN');
 const captchaSvg = ref('');
 const captchaId = ref('');
 const loading = ref(false);
