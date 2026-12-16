@@ -1,0 +1,217 @@
+# 御枢 AegisGate · 技术栈与功能实现说明
+
+本文档面向开发者，说明系统架构、技术选型、各功能模块的实现原理与关键代码位置。与 [`README.md`](README.md)（产品介绍）和 [`DEPLOY.md`](DEPLOY.md)（部署）配套阅读。
+
+---
+
+## 1. 整体架构
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  访问端                                                      │
+│  ├─ 浏览器：登录门户 / 应用橱窗 / 管理后台                    │
+│  └─ Tauri 桌面端：Rust 启动器 + WebView + Node sidecar        │
+└───────────────┬─────────────────────────────────────────────┘
+                │ HTTPS / HTTP
+┌───────────────▼─────────────────────────────────────────────┐
+│  Node 服务（Express）  server/src/index.js                   │
+│  ├─ /api/*     REST API（api.js）→ 鉴权 / 业务 / 管理          │
+│  ├─ /p/:id/*   反向代理（proxy.js）→ 内网 Web 应用            │
+│  ├─ /*         托管前端静态资源 web/dist                      │
+│  └─ /healthz   健康检查                                      │
+│        │               │               │                     │
+│   auth.js        policy.js       alert.js / logger.js         │
+│   会话/RBAC      访问策略        告警/日志                     │
+│        │                                                      │
+│   db.js（better-sqlite3 / node:sqlite 双引擎 + 幂等迁移）      │
+└─────────────────────────────────────────────────────────────┘
+                │ 反向代理转发
+┌───────────────▼─────────────────────────────────────────────┐
+│  内网业务系统（OA / ERP / 监控 / 各类 Web 后台）              │
+└─────────────────────────────────────────────────────────────┘
+```
+
+核心设计思想：**用户只与门户交互，门户在服务端代替用户访问内网应用**（反向代理模型），从而在每个请求上实施身份校验、策略判断与内容改写，实现"应用级零信任"。
+
+---
+
+## 2. 技术栈选型
+
+| 层 | 技术 | 选型理由 |
+|---|---|---|
+| 前端框架 | Vue 3 + Vite + Vue Router | 组合式 API、构建快、生态成熟 |
+| UI 组件 | Element Plus + TDesign Vue Next（双库并存，渐进迁移） | 历史页面稳定；新组件与登录页采用 TDesign，通过令牌桥接统一视觉 |
+| 图标 | @element-plus/icons-vue + tdesign-icons-vue-next | 两套图标库分别以原名 / `T` 前缀注册，避免冲突 |
+| 主题 | 自研 Fluent Design 令牌（`theme.css`）+ TDesign 桥接层（`tdesign.css`） | 浅/深双主题、跟随系统、高 DPI、无障碍 |
+| HTTP 客户端 | axios | 请求拦截统一处理错误与会话失效 |
+| 后端 | Node.js + Express 4 | 轻量、中间件生态完善 |
+| 反向代理 | http-proxy-middleware 3 + 自定义 http.Agent | 路径重写、内容改写、WebSocket、内层代理 |
+| 数据库 | SQLite（better-sqlite3 优先，node:sqlite 回退） | 零部署、单文件、适合内网中小型场景 |
+| 日志 | 自研 logger（分级 + 文件日志） | 轻量可控，写入数据库 runtime_logs 与文件 |
+| 安全 | helmet、cookie-parser、svg-captcha、自研 TOTP/RBAC/策略引擎 | 关键安全能力自主可控，减少外部依赖 |
+| 桌面端 | Tauri v2（Rust + WebView2） | 体积小于 Electron，系统集成度高 |
+| 构建/打包 | Vite + Tauri CLI + NSIS | 一键脚本自动补齐工具链（含国内镜像） |
+
+**零依赖策略**：二维码（`qrcode.js`）、SMTP 客户端（`smtp.js`）、图标生成（`generate-icons.js`）均为自研实现，避免 npm registry 波动导致构建失败。
+
+---
+
+## 3. 后端模块与实现原理
+
+### 3.1 服务入口 — `server/src/index.js`
+
+- 使用 Express 构建，`helmet` 设置安全响应头（关闭 CSP 以免拦截被代理内网应用自身的脚本/样式）。
+- 启动时 `resolveTls()` 优先读取环境变量证书文件，其次读取后台配置的 PEM 文本；合法则以 HTTPS 启动，否则 HTTP。
+- 中间件顺序：强制 HTTPS 跳转（路由前，`/healthz` 豁免）→ `/api` 路由 → `/p` 代理 → 静态资源 → SPA fallback → 错误处理。
+- `normalizeOrigin()` 规范化对外域名，避免开放重定向。
+- 进程退出时优雅关闭 HTTP(S) 服务器。
+
+### 3.2 REST API — `server/src/api.js`
+
+约 50 个路由，分为四类：
+
+| 类别 | 代表路由 |
+|---|---|
+| 公共 | `/version`、`/captcha`、`/login`、`/login/mfa`、`/logout`、`/session` |
+| 用户自助 | `/my/apps`、`/my/roles`、`/my/login-logs`、`/my/password`、`/my/mfa/*` |
+| 管理-身份与权限 | `/admin/users`、`/admin/roles`、`/admin/apps` 及批量导入、密码重置 |
+| 管理-安全与运维 | `/admin/logs/*`、`/admin/policies`、`/admin/alerts`、`/admin/settings`（含 TLS） |
+
+- `ok()/fail()` 统一响应格式 `{ ok, ... }`；前端 axios 拦截器据此提示。
+- `normalizeApp()` 保存应用时调用 `util.normalizeBackend()`，把 `http://host/base/#/x` 规范为 origin + path_prefix，并给出 warning，从根源上避免"应用打不开"。
+- 应用授权双通道：`/admin/apps/:id/users` 与 `/admin/users/:id/apps` 双向回显，数据落 `user_apps` 表。
+
+### 3.3 会话、RBAC 与应用授权 — `server/src/auth.js`
+
+- **会话**：随机 32 字节 token 存入 `sessions` 表与 HttpOnly Cookie；`getSessionUser()` 校验过期、账号状态与临时账号有效期。
+- **验证码**：内存 Map 存储，`svg-captcha` 生成 SVG，5 分钟过期，达到阈值自动清理。
+- **失败锁定**：超过 `max_failed` 次失败锁定 `lock_minutes` 分钟，成功后清零。
+- **RBAC**：用户—角色—应用，通过 `user_roles` / `role_apps` 关联。
+- **应用授权**：`hasAppPermission()` 与 `getUserApps()` 用 `UNION` 合并"角色继承"与"直接授权"两条路径，兼容两种授权方式。
+- **MFA 触发判定** `mfaReasonFor()`：综合策略强制、系统强制、账号强制、用户已启用且非可信设备四因素。
+
+### 3.4 反向代理核心 — `server/src/proxy.js`
+
+这是零信任网关的心脏，每个请求的处理链：
+
+1. **解析目标**：`/p/:id/*` 取出应用 ID，查库得到规范化后的后端 origin + path_prefix。
+2. **逐请求鉴权**：校验会话 → 校验应用启用 → `hasAppPermission()` → `evaluateApp()` 访问策略 → 决定是否 require_mfa / deny。
+3. **路径重写**：`normalizeTargetPath()` 拼接 path_prefix 与请求剩余路径，避免重复/丢失（这是"应用打不开"问题的修复点）。
+4. **请求改写** `applyHeaderRules()`：按应用配置的 Header 规则对请求/响应做 set/remove，支持占位符。
+5. **内容改写**：
+   - HTML 中绝对/相对 URL 重写为 `/p/:id/...` 前缀，保证页面内资源仍走网关；
+   - `Location` 响应头重写，避免重定向跳出网关；
+   - `Set-Cookie` 加 `Path=/p/:id` 前缀并隔离不同应用的 Cookie；
+   - SSO 表单代填：在返回的 HTML 中注入脚本，自动填写账号密码并提交；
+   - 网页水印、敏感数据脱敏：注入脚本 / 响应体替换。
+6. **WebSocket**：`createUpgradeHandler()` 处理 `upgrade` 事件，透传 WS 到后端并复用鉴权。
+7. **内层代理** `proxy-agent.js`：当应用配置了 `upstream_proxy`，用自定义 `http.Agent` 通过 HTTP CONNECT 隧道转发，支持需经出网代理才能到达的内网应用。
+8. **审计**：每次访问写 `access_logs`（用户、应用、方法、路径、IP、状态、耗时）。
+
+### 3.5 双因素认证 — `server/src/mfa.js`
+
+- 基于 RFC 6238 TOTP：HMAC-SHA1、6 位、30 秒周期；`otpauthUri()` 生成可扫码的跳转链接。
+- 恢复码：一次性、哈希存储、可重新生成。
+- 可信设备：`trusted_devices` 表，30 天有效期，登录时可勾选免除二次验证。
+- 二维码由 `qrcode.js`（零依赖）生成 SVG，供前端直接渲染。
+
+### 3.6 访问策略引擎 — `server/src/policy.js`
+
+- 模型：主体（全体/用户/角色）× 资源（全局/应用）× 条件（星期、时段、源 IP CIDR）× 动作（deny / require_mfa / allow）。
+- 命中规则：按 `priority` 升序、`id` 升序，首个命中决定动作；无命中默认放行。
+- `ipInWhitelist()` 手写 IPv4 + CIDR 位运算，支持单个 IP 与 `192.168.1.0/24` 网段。
+- `evaluateGlobal()` 在登录时评估是否强制 MFA；`evaluateApp()` 在每次应用访问时评估。
+
+### 3.7 告警与通知 — `server/src/alert.js`
+
+- 检测场景：新设备登录、新 IP 登录、登录失败达阈值、高频访问等。
+- 通知渠道：Webhook（企业微信/自定义）与 SMTP 邮件（`smtp.js` 零依赖实现）。
+- 告警落 `alerts` 表，支持批量处理、清理与手动测试通知。
+
+### 3.8 日志 — `server/src/logger.js`
+
+- 分级：`debug/info/warn/error`，级别与文件日志开关来自后台设置或环境变量。
+- 双输出：控制台 + 文件（`server/data/logs/`），同时运行日志入库 `runtime_logs` 供后台检索与下载。
+- 登录日志、访问日志分别入 `login_logs` / `access_logs`，支持 CSV 导出。
+
+### 3.9 数据库层 — `server/src/db.js`
+
+- 双引擎：优先 `better-sqlite3`；若原生模块不可用，回退 Node 22 内置 `node:sqlite`（实验特性）。
+- 启动时创建全部表并 `INSERT OR IGNORE` 默认设置；所有结构变更通过幂等迁移完成（含历史脏数据 `target_url` 拆分、站点名品牌升级）。
+- `transaction()` 兼容层抹平两种引擎的事务 API 差异。
+- 定时清理过期会话、MFA pending、可信设备与超期日志。
+
+### 3.10 工具 — `server/src/util.js`
+
+- `normalizeBackend()`：地址规范化（origin / path_prefix / warning）。
+- `passwordIssue()`：密码复杂度校验（长度、字符类别、是否含账号名）。
+- `hashPassword()` / `randomToken()`：口令哈希与随机令牌。
+
+---
+
+## 4. 前端模块与实现
+
+| 文件 | 职责 |
+|---|---|
+| `main.js` | 应用入口；Element Plus 全量 + TDesign 按需注册；图标分别以原名 / `T` 前缀注册 |
+| `router.js` | 路由与鉴权守卫：未登录跳登录页并记录 redirect；非管理员拦截后台路由 |
+| `api.js` | axios 封装，统一 baseURL、错误处理与会话失效跳转 |
+| `theme.js` / `theme.css` | 主题初始化（防闪烁）、明暗令牌、Fluent 视觉规范 |
+| `tdesign.css` | TDesign → Fluent 令牌桥接，保证两套组件视觉一致 |
+| `version.js` / `VersionInfo.vue` | 品牌与版本信息（御枢 AegisGate v2.1.0），左上角徽标 + 页脚完整信息 |
+| `BrandLogo.vue` | 统一品牌标识（mark / full 两种形态） |
+| `HelpTip.vue` | TDesign Tooltip 实现的字段说明提示，全站按钮/板块旁解释 |
+| `views/Login.vue` | **TDesign 示范页**：t-form / t-input / t-button / t-checkbox + 两步登录（密码 → MFA） |
+| `views/Portal.vue` | 员工应用橱窗，卡片式展示已授权应用 |
+| `views/Profile.vue` | 个人中心：改密、MFA 管理、可信设备、登录记录 |
+| `views/admin/*.vue` | 管理后台 8 个页面（概览、账号、角色、应用、日志、策略、告警、设置） |
+
+---
+
+## 5. 桌面客户端实现（`src-tauri/`）
+
+- `src/lib.rs`：Rust 启动器。启动 Node sidecar（内置后端）→ 随机端口 → 轮询 `/healthz` 就绪 → 主线程创建 WebView 窗口加载 `http://127.0.0.1:<port>`。
+- `tauri.conf.json`：产品名「御枢」，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
+- `scripts/prepare-tauri-resources.js`：打包前把 `server/`、`web/dist/`、`package.json` 等拷贝到 `src-tauri/resources/app`。
+- `scripts/build-desktop.js`：一键脚本（环境自检 → 工具链安装 → 依赖 → 图标/前端构建 → 资源暂存 → Tauri 打包），内置国内镜像。
+
+---
+
+## 6. 安全设计要点
+
+1. **持续验证**：代理层每请求鉴权，而非一次登录放行所有流量。
+2. **最小权限**：授权粒度到单个应用，角色批量 + 用户直连双通道。
+3. **纵深防御**：验证码、失败锁定、MFA、可信设备、访问策略、密码复杂度多层叠加。
+4. **会话安全**：HttpOnly Cookie、过期清理、临时账号到期失效。
+5. **传输安全**：可选 HTTPS + 强制跳转 + 安全 Cookie。
+6. **数据防护**：网页水印、敏感信息脱敏、Cookie 路径隔离。
+7. **可审计**：三类日志 + 告警，满足合规追溯。
+8. **供应链稳定**：核心能力零依赖自研，国内镜像加速构建。
+
+---
+
+## 7. 测试
+
+`server/` 目录下 8 组端到端脚本，累计 170+ 断言全部通过：
+
+| 脚本 | 覆盖 |
+|---|---|
+| `smoke-test.js` | 基础健康检查与登录（14） |
+| `functional-test.js` | 账号/角色/应用 CRUD 与授权（28） |
+| `phase2-test.js` | MFA/策略/水印/脱敏/SSO/告警（54） |
+| `https-test.js` | HTTPS 与强制跳转（23） |
+| `proxy-enhance-test.js` | Header 规则与内层代理（19） |
+| `password-policy-test.js` | 密码复杂度（12） |
+| `logger-test.js` | 分级与文件日志（11） |
+| `grant-path-test.js` | 双通道授权路径（14） |
+
+运行方式：`cd server && node <脚本名>`（需先启动服务）。
+
+---
+
+## 8. 扩展指引
+
+- **新增安全能力**：在 `proxy.js` 的请求/响应改写链中插入处理函数，并在 `api.js` 增加对应配置项与前端页面。
+- **接入新应用**：管理后台「内网应用」登记后端地址与路径前缀 → 「分配用户」授权 → 门户点击打开。
+- **增加 TDesign 组件**：组件已在 `main.js` 按需注册，模板中直接使用 `t-*` 标签；视觉由 `tdesign.css` 桥接层统一。
+- **更换数据库**：如需 PostgreSQL/MySQL，可替换 `db.js` 中的查询实现（当前大量 SQL 集中在 `db.js` 与各模块）。

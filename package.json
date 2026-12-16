@@ -1,0 +1,17 @@
+{
+  "name": "ztportal-desktop",
+  "version": "2.1.0",
+  "private": true,
+  "description": "御枢 AegisGate · 零信任应用门户 Tauri 桌面客户端",
+  "scripts": {
+    "icons": "node scripts/generate-icons.js",
+    "prepare:res": "node scripts/prepare-tauri-resources.js",
+    "tauri": "tauri",
+    "build:desktop": "node scripts/build-desktop.js",
+    "build:desktop:fast": "node scripts/build-desktop.js --no-install",
+    "check:env": "node scripts/build-desktop.js --check"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

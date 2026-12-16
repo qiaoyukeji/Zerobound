@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>功能测试与优化报告 · Web 型零信任应用门户</title>
+<style>
+:root{
+  --bg:#f4f6fa;--surface:#fff;--surface-2:#f8fafc;--border:#e4e8f0;--border-strong:#d4dae6;
+  --text:#1b2430;--text-2:#5a6678;--text-3:#8b95a6;
+  --brand:#4062b8;--brand-soft:#eef2fc;
+  --ok:#1f9d6b;--ok-bg:#e6f6ef;--warn:#b7791f;--warn-bg:#fdf3e0;--no:#d14343;--no-bg:#fdecec;--info:#3f6fb5;--info-bg:#eaf1fb;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 4px 16px rgba(16,24,40,.05);
+  --r:10px;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#161b22;--surface:#1e242d;--surface-2:#242b35;--border:#313a46;--border-strong:#3d4856;
+    --text:#e8edf4;--text-2:#aab4c2;--text-3:#7d8899;
+    --brand:#8aa5e8;--brand-soft:#242f4a;
+    --ok:#4fd1a0;--ok-bg:#183a30;--warn:#e5b567;--warn-bg:#3a2f1c;--no:#f07777;--no-bg:#3d2424;--info:#8aa5e8;--info-bg:#242f4a;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 20px rgba(0,0,0,.25);
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:40px 24px 72px}
+h1{font-size:26px;font-weight:650;margin:0 0 6px;letter-spacing:-.3px}
+.sub{color:var(--text-2);margin:0 0 28px;font-size:14px}
+h2{font-size:18px;font-weight:620;margin:36px 0 14px;display:flex;align-items:center;gap:10px}
+h2::before{content:"";width:4px;height:18px;background:var(--brand);border-radius:3px}
+.card,.banner{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow)}
+.banner{padding:22px 24px;margin-bottom:8px}
+.banner-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.verdict{font-size:15px;font-weight:600;color:var(--ok)}
+.verdict small{display:block;font-weight:400;color:var(--text-2);font-size:13px;margin-top:4px}
+.ring{display:flex;align-items:center;gap:14px}
+.ring .num{font-size:34px;font-weight:700;letter-spacing:-1px;color:var(--ok)}
+.ring .lbl{font-size:12px;color:var(--text-2);line-height:1.3}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0 4px}
+.stat{padding:16px 18px;text-align:center}
+.stat .v{font-size:26px;font-weight:700;line-height:1.1}
+.stat .k{font-size:12px;color:var(--text-2);margin-top:4px}
+.stat.ok .v{color:var(--ok)}.stat.no .v{color:var(--no)}.stat.info .v{color:var(--info)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+.tbl-wrap{border:1px solid var(--border);border-radius:var(--r);overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
+.wrap-tbl{overflow-x:auto}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--surface-2);color:var(--text-2);font-weight:600;font-size:12px;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td:first-child{white-space:nowrap;font-weight:500}
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
+.b-ok{color:var(--ok);background:var(--ok-bg)}.b-no{color:var(--no);background:var(--no-bg)}
+.b-warn{color:var(--warn);background:var(--warn-bg)}.b-info{color:var(--info);background:var(--info-bg)}
+code{font-family:var(--mono);font-size:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:1px 5px;color:var(--text)}
+.gaps{display:grid;gap:12px}
+.gap{padding:16px 18px;border-left:3px solid var(--border-strong);background:var(--surface);border-radius:0 var(--r) var(--r) 0;border-top:1px solid var(--border);border-right:1px solid var(--border);border-bottom:1px solid var(--border)}
+.gap.p0{border-left-color:var(--no)}.gap.p1{border-left-color:var(--warn)}.gap.p2{border-left-color:var(--info)}
+.gap .tag{font-size:11px;font-weight:700;letter-spacing:.5px;padding:2px 8px;border-radius:5px;margin-right:8px}
+.gap.p0 .tag{color:var(--no);background:var(--no-bg)}.gap.p1 .tag{color:var(--warn);background:var(--warn-bg)}.gap.p2 .tag{color:var(--info);background:var(--info-bg)}
+.gap .t{font-weight:600}
+.gap .d{color:var(--text-2);font-size:13px;margin-top:4px}
+.gap .fix{color:var(--text);font-size:13px;margin-top:8px;padding:8px 12px;background:var(--ok-bg);border-radius:6px}
+.gap .fix b{color:var(--ok)}
+.gap .ref{font-size:11px;color:var(--text-3);margin-top:6px;font-family:var(--mono)}
+ul.clean{margin:0;padding-left:18px}ul.clean li{margin:5px 0}
+.foot{margin-top:36px;padding-top:18px;border-top:1px solid var(--border);color:var(--text-3);font-size:12px}
+@media(max-width:720px){.stats{grid-template-columns:repeat(2,1fr)}th,td{padding:9px 10px;font-size:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>功能测试与优化报告</h1>
+  <p class="sub">Web 型零信任应用门户（轻量 WebVPN）· 核心链路自动化功能测试与问题修复 · 生成于 2026-12-16</p>
+
+  <div class="banner">
+    <div class="banner-top">
+      <div class="verdict">
+        一轮测试发现 4 类真实缺陷（含 1 项致命代理 bug），已全部修复并回归通过。
+        <small>测试覆盖认证、鉴权、代理网关、CRUD、日志审计、账号生命周期等 28 项；修复后 28/28 全部通过。旧冒烟测试曾因模拟后端缺陷产生假阳性，未能发现代理路径失效。</small>
+      </div>
+      <div class="ring">
+        <div class="num">28/28</div>
+        <div class="lbl">修复后<br>通过率 100%</div>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="card stat ok"><div class="v">28</div><div class="k">测试用例总数</div></div>
+      <div class="card stat ok"><div class="v">4</div><div class="k">发现并修复缺陷</div></div>
+      <div class="card stat no"><div class="v">8</div><div class="k">首轮失败项</div></div>
+      <div class="card stat info"><div class="v">0</div><div class="k">遗留失败项</div></div>
+    </div>
+  </div>
+
+  <h2>一、发现并修复的问题</h2>
+  <div class="gaps">
+    <div class="gap p0">
+      <div><span class="tag">P0</span><span class="t">反向代理路径重写失效（致命）</span></div>
+      <div class="d">Express 将代理处理器挂载在 <code>/p</code> 下，进入中间件时 <code>req.url</code> 已剥离该前缀（形如 <code>/1/page</code>），但 <code>pathRewrite</code> 仍用字符串 key <code>^/p/1</code> 匹配，导致前缀无法命中、请求原样转发。后端收到 <code>/1/page</code> 而非 <code>/page</code>，绝大多数内网应用路径异常。<b>这是最严重的问题</b>——旧冒烟测试因模拟后端对任意路径都返回同一份 HTML 而产生假阳性，掩盖了该缺陷。</div>
+      <div class="fix"><b>修复：</b>改为函数式 <code>pathRewrite</code>，按剥离后的 <code>/{appId}</code> 前缀精确重写，兼容根路径、子路径、目标 URL 自带路径与 <code>path_prefix</code>。</div>
+      <div class="ref">server/src/proxy.js · middlewareFor()</div>
+    </div>
+
+    <div class="gap p0">
+      <div><span class="tag">P0</span><span class="t">代理响应头 Location / Set-Cookie 改写被覆盖</span></div>
+      <div class="d"><code>http-proxy-middleware</code> 的 <code>responseInterceptor</code> 在数据流结束时调用 <code>copyHeaders</code>，把后端原始响应头重新写回，覆盖了此前在 <code>on.proxyRes</code> 中设置的改写值。后果：后端 302 跳转会跳出代理（Cookie 域丢失、页面断链），后端 Set-Cookie 的 Path 不被改写，内网应用会话无法维持。</div>
+      <div class="fix"><b>修复：</b>将 Location / Set-Cookie 改写移入 interceptor 回调内部执行（此时 copyHeaders 已完成），并移除 on.proxyRes 中的冗余设置。实测 <code>Location: /html → /p/1/html</code>、<code>Path=/ → Path=/p/1/</code>。</div>
+      <div class="ref">server/src/proxy.js · responseInterceptor</div>
+    </div>
+
+    <div class="gap p0">
+      <div><span class="tag">P0</span><span class="t">系统设置接口无任何输入校验</span></div>
+      <div class="d"><code>PUT /admin/settings</code> 将任意值直接写入数据库。可写入 <code>sessionHours=-1</code>（会话立即过期）、<code>maxFailed=0</code>（首次失败即锁定）、<code>captchaEnabled=yes</code>（脏数据，与 <code>=== '1'</code> 判断不一致）。前端虽有 min/max，但 API 可被绕过。</div>
+      <div class="fix"><b>修复：</b>新增白名单 + 类型 + 范围校验：整数项限十进制整数字符串与合法区间，验证码开关仅接受 <code>0/1</code>，站点名称限长 1～60；非法值返回 400 且整批拒绝写入。</div>
+      <div class="ref">server/src/api.js · SETTING_RULES / validateSetting()</div>
+    </div>
+
+    <div class="gap p1">
+      <div><span class="tag">P1</span><span class="t">日志 CSV 导出忽略筛选条件</span></div>
+      <div class="d"><code>/admin/logs/export</code> 固定导出全部数据（上限 5000 条），不应用列表页的账号、结果、应用 ID、日期区间筛选。用户"先筛选再导出"的预期落空，且可能导出无关数据。前端导出也只传了 <code>type</code>。</div>
+      <div class="fix"><b>修复：</b>后端导出复用 <code>logFilters</code> 应用同一套筛选；前端 <code>exportLogs</code> 携带当前筛选参数并正确序列化查询串。</div>
+      <div class="ref">server/src/api.js · /admin/logs/export · web/src/api.js · Logs.vue</div>
+    </div>
+
+    <div class="gap p2">
+      <div><span class="tag">安全</span><span class="t">改密后其它会话仍有效（主动加固）</span></div>
+      <div class="d">用户自助修改密码后，之前在其它设备建立的会话凭旧凭据仍可继续访问。对零信任平台而言属安全隐患。</div>
+      <div class="fix"><b>优化：</b>修改密码成功后销毁该账号的其它所有会话，保留当前会话——既消除旧凭据风险，又不打断用户当前操作。已纳入自动化测试验证。</div>
+      <div class="ref">server/src/api.js · POST /my/password</div>
+    </div>
+  </div>
+
+  <h2>二、测试用例与结果（修复后 28/28）</h2>
+  <div class="tbl-wrap"><div class="wrap-tbl"><table>
+    <thead><tr><th>模块</th><th>测试项</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>认证鉴权</td><td>未登录 session 为 null / 受保护接口 401 / 错误密码拒绝 / 正确登录 / 管理员身份识别</td><td><span class="badge b-ok">PASS ×5</span></td></tr>
+      <tr><td>CRUD</td><td>角色创建 / 应用创建 / 角色授权 / 授权回显 / 普通用户创建 / 无效角色ID返回400</td><td><span class="badge b-ok">PASS ×6</span></td></tr>
+      <tr><td>代理网关</td><td>授权访问 / HTML 绝对路径改写 / 302 Location 改写 / Set-Cookie 路径改写 / 转发头透传 / 越权 403 拦截</td><td><span class="badge b-ok">PASS ×6</span></td></tr>
+      <tr><td>设置校验</td><td>非法 sessionHours / maxFailed / captchaEnabled 均被拒绝</td><td><span class="badge b-ok">PASS ×3</span></td></tr>
+      <tr><td>会话安全</td><td>第二会话建立 / 改密成功 / 当前会话保留 / 其它会话失效</td><td><span class="badge b-ok">PASS ×4</span></td></tr>
+      <tr><td>账号生命周期</td><td>禁用账号后旧会话失效 / 连续失败达到阈值账号锁定(423)</td><td><span class="badge b-ok">PASS ×2</span></td></tr>
+      <tr><td>日志审计</td><td>CSV 导出遵循列表筛选条件</td><td><span class="badge b-ok">PASS ×1</span></td></tr>
+      <tr><td>构建部署</td><td>前端重新构建 / 后端重启 / 健康检查 200 / 登录页 200 / 新产物托管一致</td><td><span class="badge b-ok">PASS ×1</span></td></tr>
+    </tbody>
+  </table></div></div>
+
+  <h2>三、测试方法与可靠性说明</h2>
+  <div class="card" style="padding:18px 20px">
+    <ul class="clean">
+      <li><b>隔离环境</b>：测试脚本 <code>server/functional-test.js</code> 使用独立端口（18089）+ 临时数据库 + 模拟内网后端（18090），不污染运行实例数据，可重复执行。</li>
+      <li><b>路径敏感模拟后端</b>：针对不同路径返回 HTML / 302 / Set-Cookie / JSON，因此能真实暴露路径重写与响应头改写问题——这正是旧冒烟测试缺失的关键能力。</li>
+      <li><b>端到端</b>：全部通过 HTTP 请求驱动真实 Express 服务与代理中间件，而非仅单元调用，覆盖前后端契约与中间件协作。</li>
+      <li><b>可复用</b>：<code>node server/functional-test.js</code> 可随时重跑，作为后续迭代的回归基线。</li>
+    </ul>
+  </div>
+
+  <h2>四、未在本次改动、建议后续评估</h2>
+  <div class="card" style="padding:18px 20px">
+    <ul class="clean">
+      <li><b>代理 X-Forwarded-Proto 硬编码为 https</b>：当前平台以 HTTP 运行时，后端应用可能据此生成错误的绝对地址。生产启用 HTTPS 后无碍，建议改为按实际协议动态设置。</li>
+      <li><b>WebSocket 代理</b>：代理未开启 <code>ws: true</code>，含实时通信的内网应用需评估支持；同时需补充按应用维度的 WS 鉴权。</li>
+      <li><b>批量导入角色名匹配</b>：按角色名查找并静默忽略不存在的角色，建议在导入结果中返回被忽略的角色名以便核对。</li>
+      <li><b>强制 HTTPS</b>：仍为配置式启用，缺 HTTP→HTTPS 跳转与后台证书配置入口（详见《功能完善度对照报告》P0 项）。</li>
+    </ul>
+  </div>
+
+  <div class="foot">
+    交付文件：server/functional-test.js（回归测试脚本）· server/src/proxy.js · server/src/api.js · web/src/api.js · web/src/views/admin/Logs.vue。服务已重启并托管最新前端，访问 http://127.0.0.1:8080 。
+  </div>
+</div>
+</body>
+</html>

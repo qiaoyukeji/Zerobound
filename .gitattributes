@@ -1,0 +1,20 @@
+# 统一换行符，避免 Windows / Linux 协作时整文件出现差异
+* text=auto
+
+*.js   text eol=lf
+*.vue  text eol=lf
+*.css  text eol=lf
+*.json text eol=lf
+*.md   text eol=lf
+*.rs   text eol=lf
+*.toml text eol=lf
+*.svg  text eol=lf
+*.html text eol=lf
+*.bat  text eol=crlf
+*.sh   text eol=lf
+
+# 二进制资源不做换行转换
+*.png  binary
+*.ico  binary
+*.db   binary
+*.exe  binary

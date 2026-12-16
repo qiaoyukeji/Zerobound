@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "御枢",
+  "version": "2.1.0",
+  "identifier": "com.workbuddy.ztportal",
+  "build": {
+    "beforeDevCommand": "node scripts/prepare-tauri-resources.js",
+    "devUrl": "about:blank",
+    "beforeBuildCommand": "node scripts/prepare-tauri-resources.js",
+    "frontendDist": "../web/dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null,
+      "capabilities": ["default"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": ["resources/app"],
+    "externalBin": ["binaries/node-server"],
+    "copyright": "Copyright 2026",
+    "category": "Utility",
+    "shortDescription": "御枢 AegisGate · 零信任应用门户",
+    "longDescription": "御枢 AegisGate 零信任应用门户桌面客户端，提供统一登录、权限鉴权与内网应用反向代理安全接入。",
+    "windows": {
+      "certificateThumbprint": null,
+      "digestAlgorithm": "sha256",
+      "timestampUrl": ""
+    }
+  }
+}

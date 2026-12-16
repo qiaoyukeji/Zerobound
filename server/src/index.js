@@ -1,0 +1,165 @@
+'use strict';
+
+/**
+ * 服务入口
+ * ------------------------------------------------------------------
+ * 职责：
+ *   1. 组装 Express 中间件（安全头、Cookie、JSON、强制 HTTPS）。
+ *   2. 挂载路由：/api（REST）、/p（反向代理）、静态资源与 SPA fallback。
+ *   3. 解析 TLS 证书决定 HTTP / HTTPS 启动模式。
+ *   4. 全局错误处理与优雅关闭。
+ *
+ * 中间件顺序至关重要：强制 HTTPS 跳转必须在路由之前；
+ * /p 代理必须在静态资源之前，否则应用路径会被 SPA fallback 吞掉。
+ */
+
+const fs = require('node:fs');
+const http = require('node:http');
+const https = require('node:https');
+const path = require('node:path');
+const express = require('express');
+const helmet = require('helmet');
+const cookieParser = require('cookie-parser');
+const config = require('./config');
+const apiRouter = require('./api');
+const { createProxyHandler, createUpgradeHandler } = require('./proxy');
+const { engine, getSetting } = require('./db');
+const { logger, configure } = require('./logger');
+
+configure({
+  // 环境变量优先，便于容器/桌面 sidecar 临时覆盖后台设置
+  level: process.env.LOG_LEVEL || getSetting('log_level') || 'info',
+  fileEnabled: process.env.FILE_LOG_ENABLED !== undefined
+    ? process.env.FILE_LOG_ENABLED === '1'
+    : getSetting('file_log_enabled') === '1',
+});
+
+const app = express();
+
+// 安全响应头：禁用 CSP，避免拦截被代理内网应用自身的脚本与样式
+app.disable('x-powered-by');
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginEmbedderPolicy: false,
+  crossOriginResourcePolicy: false,
+}));
+app.use(cookieParser());
+app.use(express.json({ limit: '2mb' }));
+
+/**
+ * 解析 TLS 证书：环境变量（文件路径）优先，其次后台配置的 PEM 文本（存于数据库）。
+ * 返回 null 表示未启用 HTTPS，服务将以 HTTP 模式启动。
+ */
+function resolveTls() {
+  // 1) 环境变量指定的证书文件
+  if (config.httpsCert && config.httpsKey
+    && fs.existsSync(config.httpsCert) && fs.existsSync(config.httpsKey)) {
+    return { cert: fs.readFileSync(config.httpsCert), key: fs.readFileSync(config.httpsKey), source: '环境变量文件' };
+  }
+  // 2) 后台配置的 PEM 文本
+  const certPem = String(getSetting('https_cert') || '').trim();
+  const keyPem = String(getSetting('https_key') || '').trim();
+  if (certPem && keyPem
+    && certPem.startsWith('-----BEGIN') && keyPem.startsWith('-----BEGIN')) {
+    try {
+      // 提前用 createServer 校验 PEM 合法性（构造时不监听端口）
+      https.createServer({ cert: certPem, key: keyPem });
+      return { cert: certPem, key: keyPem, source: '后台配置' };
+    } catch (err) {
+      logger.error('tls', `后台证书无效，已忽略: ${err.message}`);
+      return null;
+    }
+  }
+  return null;
+}
+
+const tls = resolveTls();
+
+/** 规范化对外域名：仅保留域名[:端口]，剥离协议与路径，避免开放重定向 */
+function normalizeOrigin(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  s = s.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+  if (!/^[A-Za-z0-9.\-:\[\]]+$/.test(s)) return '';
+  return s;
+}
+
+// 强制 HTTPS 跳转（在路由之前）。注意：仅在证书已启用或已配置对外域名时生效，
+// 避免服务处于纯 HTTP 且无反代时出现「跳转循环」导致永久不可访问。
+app.use((req, res, next) => {
+  if (getSetting('force_https') !== '1') return next();
+  if (req.path === '/healthz') return next(); // 健康检查豁免，避免监控探针失败
+  const forwarded = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const isSecure = req.secure === true || forwarded === 'https';
+  if (isSecure) return next();
+  const origin = normalizeOrigin(getSetting('public_origin'));
+  if (!origin && !tls) return next(); // 未配置域名且无证书：跳过跳转，防止死循环
+  const host = origin || req.headers.host || `localhost:${config.port}`;
+  return res.redirect(301, `https://${host}${req.originalUrl}`);
+});
+
+app.get('/healthz', (req, res) => res.json({ ok: true, service: 'zero-trust-web-portal' }));
+
+app.use('/api', apiRouter);
+const proxyHandler = createProxyHandler();
+app.use('/p', proxyHandler);
+
+const hasStatic = fs.existsSync(path.join(config.staticDir, 'index.html'));
+if (hasStatic) {
+  app.use(express.static(config.staticDir, { index: false, maxAge: '1h' }));
+}
+
+app.get('*', (req, res) => {
+  if (req.path.startsWith('/api/') || req.path.startsWith('/p/')) {
+    return res.status(404).type('text').send('Not Found');
+  }
+  if (!hasStatic) {
+    return res.status(200).type('html').send(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>门户前端尚未构建</title><style>body{font-family:sans-serif;text-align:center;padding:80px;color:#303133}
+code{background:#f5f7fa;padding:4px 8px;border-radius:4px}</style></head><body>
+<h2>前端尚未构建</h2><p>请在 <code>web</code> 目录执行 <code>npm install &amp;&amp; npm run build</code> 后刷新。</p>
+</body></html>`);
+  }
+  return res.sendFile(path.join(config.staticDir, 'index.html'));
+});
+
+app.use((err, req, res, next) => {
+  logger.error('http', `${req.method} ${req.originalUrl}: ${err.message}`);
+  if (res.headersSent) return next(err);
+  if (req.path.startsWith('/api/')) {
+    return res.status(400).json({ ok: false, error: err.message || '请求处理失败' });
+  }
+  return res.status(500).type('text').send('服务器内部错误');
+});
+
+let server;
+if (tls) {
+  server = https.createServer({ cert: tls.cert, key: tls.key }, app);
+  logger.info('start', `HTTPS 已启用（证书来源：${tls.source}）`);
+} else {
+  server = http.createServer(app);
+  logger.info('start', 'HTTP 模式（如需 HTTPS：配置 HTTPS_CERT/HTTPS_KEY 环境变量，或在后台「传输安全」粘贴证书）');
+}
+if (getSetting('force_https') === '1') {
+  logger.info('start', `强制 HTTPS 跳转已开启${tls ? '' : '（未检测到证书，仅当配置了对外域名时对来自代理的明文请求跳转）'}`);
+}
+
+// WebSocket 升级请求不经过 Express 中间件栈，单独挂载并复用代理鉴权
+const upgradeHandler = createUpgradeHandler(proxyHandler);
+server.on('upgrade', upgradeHandler);
+
+server.listen(config.port, config.host, () => {
+  const scheme = tls ? 'https' : 'http';
+  logger.info('start', `御枢 AegisGate · 零信任应用门户已启动: ${scheme}://${config.host}:${config.port}`);
+  logger.info('start', `数据库引擎: ${engine}`);
+  logger.debug('start', `数据库: ${config.dbPath}`);
+  logger.debug('start', `前端目录: ${config.staticDir}`);
+  logger.info('start', '增强模块: MFA / 访问策略 / 水印 / 脱敏 / SSO代填 / WebSocket / 告警 / 传输安全 / 代理 Header');
+});
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    logger.info('stop', '正在关闭服务...');
+    server.close(() => process.exit(0));
+  });
+}

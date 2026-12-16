@@ -1,0 +1,199 @@
+'use strict';
+
+/**
+ * 认证与授权模块
+ * ------------------------------------------------------------------
+ * 负责「你是谁」与「你能访问什么」：
+ *   - 验证码：issueCaptcha / verifyCaptcha（内存存储、定时清理）
+ *   - 会话：createSession / getSessionUser / destroySession（数据库 + Cookie）
+ *   - 失败锁定：isLocked / recordLoginFailure / resetLoginFailure
+ *   - 应用授权：hasAppPermission / getUserApps —— 用 UNION 合并「角色继承」
+ *     与「账号直连」两条授权路径，两者任一命中即放行
+ *   - 登录辅助：mfaReasonFor（是否需二次验证）、completeLogin（建会话+写日志+告警）
+ *   - 审计：logLogin / logAccess
+ */
+
+const config = require('./config');
+const { db, getSetting, nowSec } = require('./db');
+const { randomToken, createCaptcha } = require('./util');
+const {
+  generateSecret, verifyMfa, isTrustedDevice, trustDevice,
+  createMfaPending, getMfaPending, consumeMfaPending,
+} = require('./mfa');
+const { evaluateGlobal } = require('./policy');
+const alert = require('./alert');
+
+const captchaStore = new Map();
+
+function issueCaptcha() {
+  const { id, text, svg } = { ...createCaptcha(), id: randomToken(12) };
+  captchaStore.set(id, { text: String(text).toLowerCase(), expiresAt: Date.now() + config.captchaMinutes * 60 * 1000 });
+  if (captchaStore.size > 500) {
+    for (const [key, value] of captchaStore) {
+      if (value.expiresAt < Date.now()) captchaStore.delete(key);
+    }
+  }
+  return { id, svg };
+}
+
+function verifyCaptcha(id, text) {
+  if (getSetting('captcha_enabled') !== '1') return true;
+  if (!id || !text) return false;
+  const item = captchaStore.get(String(id));
+  if (!item || item.expiresAt < Date.now()) {
+    captchaStore.delete(String(id));
+    return false;
+  }
+  captchaStore.delete(String(id));
+  return String(text).trim().toLowerCase() === item.text;
+}
+
+function createSession(user, ip, ua) {
+  const token = randomToken(32);
+  const now = nowSec();
+  const hours = Number.parseInt(getSetting('session_hours') || '8', 10);
+  db.prepare(`
+    INSERT INTO sessions (token, user_id, created_at, expires_at, ip, ua)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(token, user.id, now, now + hours * 3600, ip, String(ua || '').slice(0, 500));
+  return token;
+}
+
+function getSessionToken(req) {
+  return req.cookies?.[config.cookieName] || '';
+}
+
+function getSessionUser(req) {
+  const token = getSessionToken(req);
+  if (!token) return null;
+  const row = db.prepare(`
+    SELECT u.id, u.username, u.real_name, u.is_admin, u.status,
+      u.account_type, u.valid_from, u.valid_until, u.totp_enabled, u.force_mfa, s.expires_at
+    FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token = ? AND s.expires_at > ? AND u.status = 1
+  `).get(token, nowSec());
+  if (!row) return null;
+  // 临时账号到期即时失效
+  if (row.account_type === 'temporary' && row.valid_until && nowSec() > row.valid_until) return null;
+  row._token = token;
+  return row;
+}
+
+function destroySession(token) {
+  if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+}
+
+function isLocked(user) {
+  if (!user || !user.locked_until) return false;
+  if (user.locked_until > nowSec()) return true;
+  db.prepare('UPDATE users SET locked_until = 0, failed_attempts = 0 WHERE id = ?').run(user.id);
+  return false;
+}
+
+function recordLoginFailure(user) {
+  if (!user) return;
+  const maxFailed = Number.parseInt(getSetting('max_failed') || '5', 10);
+  const lockMinutes = Number.parseInt(getSetting('lock_minutes') || '15', 10);
+  const attempts = user.failed_attempts + 1;
+  if (attempts >= maxFailed) {
+    db.prepare('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?')
+      .run(attempts, nowSec() + lockMinutes * 60, user.id);
+  } else {
+    db.prepare('UPDATE users SET failed_attempts = ? WHERE id = ?').run(attempts, user.id);
+  }
+}
+
+function resetLoginFailure(user) {
+  if (user) db.prepare('UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?').run(user.id);
+}
+
+function hasAppPermission(userId, appId) {
+  if (!userId || !appId) return false;
+  // 兼容两条授权路径：角色授权 + 账号直接授权
+  return Boolean(db.prepare(`
+    SELECT 1 FROM (
+      SELECT ur.user_id, ra.app_id FROM role_apps ra
+        JOIN user_roles ur ON ur.role_id = ra.role_id
+      UNION
+      SELECT user_id, app_id FROM user_apps
+    ) WHERE user_id = ? AND app_id = ? LIMIT 1
+  `).get(userId, appId));
+}
+
+function getUserApps(userId) {
+  return db.prepare(`
+    SELECT DISTINCT a.id, a.name, a.icon, a.description, a.enabled, a.created_at
+    FROM apps a
+    WHERE a.enabled = 1 AND a.id IN (
+      SELECT ra.app_id FROM role_apps ra
+        JOIN user_roles ur ON ur.role_id = ra.role_id WHERE ur.user_id = ?
+      UNION
+      SELECT app_id FROM user_apps WHERE user_id = ?
+    )
+    ORDER BY a.id ASC
+  `).all(userId, userId);
+}
+
+function getUserRoles(userId) {
+  return db.prepare(`
+    SELECT r.id, r.name, r.description FROM roles r
+    JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.id
+  `).all(userId);
+}
+
+function logLogin(username, ip, ua, result, reason) {
+  db.prepare(`
+    INSERT INTO login_logs (username, ip, ua, result, reason, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(String(username || '').slice(0, 100), String(ip || '').slice(0, 100), String(ua || '').slice(0, 500), result, String(reason || '').slice(0, 200), nowSec());
+}
+
+function logAccess(entry) {
+  db.prepare(`
+    INSERT INTO access_logs (user_id, username, app_id, app_name, method, path, ip, status, duration_ms, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    entry.userId || 0,
+    String(entry.username || '').slice(0, 100),
+    entry.appId || 0,
+    String(entry.appName || '').slice(0, 100),
+    String(entry.method || '').slice(0, 20),
+    String(entry.path || '').slice(0, 900),
+    String(entry.ip || '').slice(0, 100),
+    entry.status || 0,
+    entry.durationMs || 0,
+    nowSec(),
+  );
+}
+
+/** 判断登录完成后是否需要 MFA，返回原因（空串=不需要） */
+function mfaReasonFor(user, ip, deviceId, policyForce) {
+  if (policyForce) return '访问策略要求二次验证';
+  if (getSetting('mfa_mode') === 'required') return '系统已强制启用双因素认证';
+  if (user.force_mfa) return '管理员要求该账号启用双因素认证';
+  if (user.totp_enabled) {
+    if (!isTrustedDevice(user.id, deviceId)) return '已启用双因素认证';
+  }
+  return '';
+}
+
+/**
+ * 完成登录：创建会话、写日志、触发告警。
+ * 返回 { token, user }
+ */
+function completeLogin(user, ip, ua, deviceId) {
+  const token = createSession(user, ip, ua);
+  resetLoginFailure(user);
+  logLogin(user.username, ip, ua, 'success', '登录成功');
+  alert.checkNewDevice(user, deviceId, ip, ua);
+  alert.checkNewIp(user, ip);
+  alert.updateLoginFootprint(user.id, ip, deviceId);
+  return token;
+}
+
+module.exports = {
+  issueCaptcha, verifyCaptcha, createSession, getSessionToken, getSessionUser,
+  destroySession, isLocked, recordLoginFailure, resetLoginFailure,
+  hasAppPermission, getUserApps, getUserRoles, logLogin, logAccess,
+  mfaReasonFor, completeLogin, evaluateGlobal,
+};

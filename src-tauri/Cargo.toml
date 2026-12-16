@@ -1,0 +1,28 @@
+[package]
+name = "ztportal"
+version = "2.1.0"
+description = "零信任应用门户桌面客户端"
+authors = ["WorkBuddy"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "ztportal_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-shell = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# 发布构建优化：更小的体积与更好的启动性能
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

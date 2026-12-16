@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="御枢 AegisGate · 零信任应用门户，安全接入内网业务" />
+    <link rel="icon" type="image/svg+xml" href="/logo-mark.svg" />
+    <title>御枢 · 零信任应用门户</title>
+    <script>
+      /* 首屏防闪烁：在样式与 Vue 挂载前，尽早应用已保存的主题与动效偏好 */
+      (function () {
+        try {
+          var root = document.documentElement;
+          var theme = localStorage.getItem('ztp.theme.mode') || 'system';
+          var motion = localStorage.getItem('ztp.motion.mode') || 'system';
+          var systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var systemReduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          var dark = theme === 'dark' || (theme === 'system' && systemDark);
+          var reduce = motion === 'off' || (motion === 'system' && systemReduce);
+          if (dark) root.classList.add('dark');
+          if (reduce) root.classList.add('reduce-motion');
+          root.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (e) { /* 隐私模式忽略 */ }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

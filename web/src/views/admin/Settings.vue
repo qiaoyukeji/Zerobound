@@ -1,0 +1,294 @@
+<template>
+  <div>
+    <h1 class="page-title">系统设置</h1>
+    <div style="max-width:760px">
+      <el-card shadow="never">
+        <el-tabs v-model="tab">
+          <!-- 基础设置 -->
+          <el-tab-pane label="基础设置" name="basic">
+            <el-form :model="form" label-width="170px" v-loading="loading">
+              <el-form-item label="站点名称">
+                <el-input v-model="form.siteName" />
+              </el-form-item>
+              <el-form-item label="会话时长(小时)">
+                <el-input-number v-model="form.sessionHours" :min="1" :max="168" />
+              </el-form-item>
+              <el-form-item label="登录失败锁定阈值">
+                <el-input-number v-model="form.maxFailed" :min="3" :max="20" />
+                <span class="text-muted" style="margin-left:10px">连续失败达到该次数后锁定账号</span>
+              </el-form-item>
+              <el-form-item label="锁定时长(分钟)">
+                <el-input-number v-model="form.lockMinutes" :min="1" :max="1440" />
+              </el-form-item>
+              <el-form-item label="密码最小长度">
+                <el-input-number v-model="form.passwordMinLen" :min="6" :max="32" />
+              </el-form-item>
+              <el-form-item label="密码字符类别">
+                <el-input-number v-model="form.passwordMinClasses" :min="0" :max="4" />
+                <span class="text-muted" style="margin-left:10px">至少包含的字符类别数：小写字母 / 大写字母 / 数字 / 符号。0 表示不限制</span>
+              </el-form-item>
+              <el-form-item label="启用图形验证码">
+                <el-switch v-model="form.captchaEnabled" />
+              </el-form-item>
+              <el-form-item label="日志保留(天)">
+                <el-input-number v-model="form.logRetentionDays" :min="30" :max="3650" />
+              </el-form-item>
+              <el-form-item label="运行日志级别">
+                <el-select v-model="form.logLevel" style="width:160px">
+                  <el-option label="DEBUG（最详细）" value="debug" />
+                  <el-option label="INFO（推荐）" value="info" />
+                  <el-option label="WARN" value="warn" />
+                  <el-option label="ERROR" value="error" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="写入运行日志文件">
+                <el-switch v-model="form.fileLogEnabled" />
+                <span class="text-muted" style="margin-left:10px">按天滚动写入 data/logs/portal-日期.log，单文件 20MB 轮转</span>
+              </el-form-item>
+            </el-form>
+          </el-tab-pane>
+
+          <!-- 传输安全 -->
+          <el-tab-pane label="传输安全" name="tls">
+            <el-form :model="form" label-width="170px">
+              <el-form-item label="强制 HTTPS 跳转">
+                <el-switch v-model="form.forceHttps" />
+                <span class="text-muted" style="margin-left:10px">HTTP 明文请求自动 301 跳转至 HTTPS</span>
+              </el-form-item>
+              <el-form-item label="对外访问域名">
+                <el-input v-model="form.publicOrigin" placeholder="portal.example.com" />
+                <span class="text-muted" style="margin-left:10px">仅填域名[:端口]，用于生成跳转地址；留空则使用请求 Host</span>
+              </el-form-item>
+              <el-alert type="warning" :closable="false" style="margin:6px 0 16px">
+                强制跳转仅在「已配置证书」或「已填对外域名（前置反代终止 TLS）」时生效；两者皆空时自动跳过，避免跳转循环。健康检查接口不受影响。
+              </el-alert>
+              <el-divider content-position="left">HTTPS 证书（PEM）</el-divider>
+              <el-form-item label="证书状态">
+                <el-space>
+                  <el-tag :type="tlsCertConfigured ? 'success' : 'info'" size="small">{{ tlsCertConfigured ? '已配置' : '未配置' }}</el-tag>
+                  <el-tag v-if="tlsEnvConfigured" type="warning" size="small">环境变量证书优先</el-tag>
+                </el-space>
+              </el-form-item>
+              <el-form-item label="证书 CERTIFICATE">
+                <el-input v-model="tlsCert" type="textarea" :rows="4" placeholder="-----BEGIN CERTIFICATE----- ..." />
+              </el-form-item>
+              <el-form-item label="私钥 PRIVATE KEY">
+                <el-input v-model="tlsKey" type="textarea" :rows="4" placeholder="-----BEGIN PRIVATE KEY----- ...（不会回显）" />
+              </el-form-item>
+              <el-form-item>
+                <el-button type="primary" :loading="tlsSaving" :icon="Lock" @click="uploadTls">上传证书</el-button>
+                <el-button :loading="tlsSaving" @click="clearTlsConfig">清除后台证书</el-button>
+              </el-form-item>
+              <el-alert type="info" :closable="false">
+                证书内容仅保存在本地数据库，私钥不会回显到页面。上传/清除后需重启服务生效（桌面版重启应用，服务器版重启进程）。也可改用 HTTPS_CERT / HTTPS_KEY 环境变量指定证书文件，优先级高于后台配置。
+              </el-alert>
+            </el-form>
+          </el-tab-pane>
+
+          <!-- MFA 策略 -->
+          <el-tab-pane label="双因素认证" name="mfa">
+            <el-form :model="form" label-width="170px">
+              <el-form-item label="MFA 强制策略">
+                <el-radio-group v-model="form.mfaMode">
+                  <el-radio value="optional">自愿启用</el-radio>
+                  <el-radio value="required">强制全体启用</el-radio>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item label="可信设备有效期(天)">
+                <el-input-number v-model="form.trustedDays" :min="1" :max="365" />
+                <span class="text-muted" style="margin-left:10px">勾选"信任此设备"后免二次验证的天数</span>
+              </el-form-item>
+              <el-alert type="info" :closable="false">
+                "强制全体启用"后，未绑定验证器的账号登录时会被引导先完成 MFA 绑定。管理员可在账号管理中为指定用户强制开启。
+              </el-alert>
+            </el-form>
+          </el-tab-pane>
+
+          <!-- 告警通知 -->
+          <el-tab-pane label="告警通知" name="alert">
+            <el-form :model="form" label-width="170px">
+              <el-divider content-position="left">检测阈值</el-divider>
+              <el-form-item label="登录失败告警阈值">
+                <el-input-number v-model="form.alertLoginFailMin" :min="1" :max="100" />
+                <span class="text-muted" style="margin-left:10px">10 分钟内失败达该次数触发告警</span>
+              </el-form-item>
+              <el-form-item label="高频访问阈值(次/分)">
+                <el-input-number v-model="form.alertHighFreq" :min="10" :max="100000" />
+                <span class="text-muted" style="margin-left:10px">单用户每分钟请求超该值触发告警</span>
+              </el-form-item>
+
+              <el-divider content-position="left">Webhook 通知（企微/钉钉）</el-divider>
+              <el-form-item label="Webhook 类型">
+                <el-select v-model="form.alertWebhookType" style="width:180px">
+                  <el-option label="企业微信群机器人" value="wecom" />
+                  <el-option label="钉钉群机器人" value="dingtalk" />
+                  <el-option label="通用 JSON" value="generic" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="Webhook 地址">
+                <el-input v-model="form.alertWebhook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." />
+              </el-form-item>
+
+              <el-divider content-position="left">邮件通知（SMTP，可选）</el-divider>
+              <el-form-item label="告警收件邮箱">
+                <el-input v-model="form.alertEmail" placeholder="admin@example.com，留空则不发邮件" />
+              </el-form-item>
+              <el-form-item label="SMTP 服务器">
+                <el-input v-model="form.smtpHost" placeholder="smtp.example.com" />
+              </el-form-item>
+              <el-form-item label="SMTP 端口">
+                <el-input-number v-model="form.smtpPort" :min="1" :max="65535" />
+                <el-switch v-model="form.smtpSecure" style="margin-left:12px" active-text="SSL/TLS" />
+              </el-form-item>
+              <el-form-item label="SMTP 账号">
+                <el-input v-model="form.smtpUser" />
+              </el-form-item>
+              <el-form-item label="SMTP 密码">
+                <el-input v-model="form.smtpPass" type="password" show-password />
+              </el-form-item>
+              <el-form-item label="发件人">
+                <el-input v-model="form.smtpFrom" placeholder="留空则使用 SMTP 账号" />
+              </el-form-item>
+              <el-form-item>
+                <el-button :icon="Bell" :loading="testing" @click="testNotify">发送测试告警</el-button>
+              </el-form-item>
+            </el-form>
+          </el-tab-pane>
+        </el-tabs>
+
+        <div class="save-bar">
+          <el-button type="primary" :loading="saving" @click="save">保存设置</el-button>
+        </div>
+      </el-card>
+      <el-alert style="margin-top:18px" type="info" :closable="false" title="安全提示">
+        生产环境请在「传输安全」配置 HTTPS 证书或设置 HTTPS_CERT / HTTPS_KEY 环境变量，并开启强制 HTTPS 跳转；防火墙仅映射本平台服务端口。
+        SMTP 密码与证书私钥均以加密/不回显方式保护。修改设置后对已登录会话不产生影响。
+      </el-alert>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, onMounted } from 'vue';
+import { ElMessage } from 'element-plus';
+import { Bell, Lock } from '@element-plus/icons-vue';
+import { api } from '../../api';
+
+const loading = ref(true);
+const saving = ref(false);
+const testing = ref(false);
+const tlsSaving = ref(false);
+const tlsCert = ref('');
+const tlsKey = ref('');
+const tlsCertConfigured = ref(false);
+const tlsKeyConfigured = ref(false);
+const tlsEnvConfigured = ref(false);
+const tab = ref('basic');
+const form = reactive({
+  siteName: '零信任应用门户', sessionHours: 8, maxFailed: 5, lockMinutes: 15,
+  passwordMinLen: 8, passwordMinClasses: 2, captchaEnabled: true, logRetentionDays: 180,
+  logLevel: 'info', fileLogEnabled: false,
+  mfaMode: 'optional', trustedDays: 30,
+  alertLoginFailMin: 3, alertHighFreq: 120,
+  alertWebhook: '', alertWebhookType: 'wecom', alertEmail: '',
+  smtpHost: '', smtpPort: 465, smtpSecure: true, smtpUser: '', smtpPass: '', smtpFrom: '',
+  forceHttps: false, publicOrigin: '',
+});
+
+async function load() {
+  try {
+    const s = (await api.admin.settings()).settings;
+    Object.assign(form, {
+      siteName: s.siteName, sessionHours: Number(s.sessionHours),
+      maxFailed: Number(s.maxFailed), lockMinutes: Number(s.lockMinutes),
+      passwordMinLen: Number(s.passwordMinLen),
+      passwordMinClasses: Number(s.passwordMinClasses ?? 2),
+      captchaEnabled: s.captchaEnabled === '1',
+      logRetentionDays: Number(s.logRetentionDays),
+      logLevel: s.logLevel || 'info', fileLogEnabled: s.fileLogEnabled === '1',
+      mfaMode: s.mfaMode || 'optional', trustedDays: Number(s.trustedDays) || 30,
+      alertLoginFailMin: Number(s.alertLoginFailMin) || 3,
+      alertHighFreq: Number(s.alertHighFreq) || 120,
+      alertWebhook: s.alertWebhook || '', alertWebhookType: s.alertWebhookType || 'wecom',
+      alertEmail: s.alertEmail || '',
+      smtpHost: s.smtpHost || '', smtpPort: Number(s.smtpPort) || 465,
+      smtpSecure: s.smtpSecure !== '0', smtpUser: s.smtpUser || '',
+      smtpPass: '', smtpFrom: s.smtpFrom || '',
+      forceHttps: s.forceHttps === '1', publicOrigin: s.publicOrigin || '',
+    });
+    tlsCertConfigured.value = Boolean(s.tlsCertConfigured);
+    tlsKeyConfigured.value = Boolean(s.tlsKeyConfigured);
+    tlsEnvConfigured.value = Boolean(s.tlsEnvConfigured);
+    tlsCert.value = ''; tlsKey.value = ''; // 私钥/证书正文不回显
+  } catch { /* ignore */ } finally { loading.value = false; }
+}
+
+async function save() {
+  saving.value = true;
+  try {
+    await api.admin.saveSettings({
+      siteName: form.siteName,
+      sessionHours: form.sessionHours, maxFailed: form.maxFailed,
+      lockMinutes: form.lockMinutes, passwordMinLen: form.passwordMinLen,
+      passwordMinClasses: form.passwordMinClasses,
+      captchaEnabled: form.captchaEnabled ? '1' : '0', logRetentionDays: form.logRetentionDays,
+      logLevel: form.logLevel, fileLogEnabled: form.fileLogEnabled ? '1' : '0',
+      mfaMode: form.mfaMode, trustedDays: form.trustedDays,
+      alertLoginFailMin: form.alertLoginFailMin, alertHighFreq: form.alertHighFreq,
+      alertWebhook: form.alertWebhook, alertWebhookType: form.alertWebhookType,
+      alertEmail: form.alertEmail,
+      smtpHost: form.smtpHost, smtpPort: form.smtpPort,
+      smtpSecure: form.smtpSecure ? '1' : '0', smtpUser: form.smtpUser,
+      smtpFrom: form.smtpFrom,
+      forceHttps: form.forceHttps ? '1' : '0', publicOrigin: form.publicOrigin,
+      ...(form.smtpPass ? { smtpPass: form.smtpPass } : {}),
+    });
+    ElMessage.success('设置已保存');
+    await load();
+  } catch { /* ignore */ } finally { saving.value = false; }
+}
+
+async function uploadTls() {
+  if (!tlsCert.value.trim() || !tlsKey.value.trim()) {
+    ElMessage.warning('请同时填写证书与私钥');
+    return;
+  }
+  tlsSaving.value = true;
+  try {
+    const data = await api.admin.saveTls(tlsCert.value.trim(), tlsKey.value.trim());
+    ElMessage.success('证书已保存，重启服务后生效');
+    tlsCert.value = ''; tlsKey.value = '';
+    if (data?.restartRequired) {
+      ElMessageBox.alert('证书已保存。请重启服务（桌面版重启应用 / 服务器版重启进程）后生效。', '需要重启', { type: 'warning' }).catch(() => {});
+    }
+    await load();
+  } catch { /* ignore */ } finally { tlsSaving.value = false; }
+}
+
+async function clearTlsConfig() {
+  try {
+    await ElMessageBox.confirm('确认清除后台证书？清除后将回退为 HTTP 模式（除非使用环境变量证书）。', '警告', { type: 'warning' });
+  } catch { return; }
+  tlsSaving.value = true;
+  try {
+    await api.admin.clearTls();
+    ElMessage.success('后台证书已清除，重启服务后生效');
+    await load();
+  } catch { /* ignore */ } finally { tlsSaving.value = false; }
+}
+
+async function testNotify() {
+  testing.value = true;
+  try {
+    const data = await api.admin.testNotify();
+    if (data.sent) ElMessage.success('测试告警通知已发送');
+    else ElMessage.warning('已生成告警记录，但未配置有效通知通道');
+  } catch { /* ignore */ } finally { testing.value = false; }
+}
+
+onMounted(load);
+</script>
+
+<style scoped>
+.save-bar { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border, #e5e7eb); }
+</style>

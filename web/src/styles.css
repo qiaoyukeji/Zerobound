@@ -1,0 +1,69 @@
+/* ============================================================
+   组件级样式 · 所有取值来自 theme.css 设计令牌
+   （原硬编码色值已移除，确保浅/深主题一致生效）
+   ============================================================ */
+
+/* 登录页与顶栏、卡片、后台布局、动效等已集中在 theme.css，
+   本文件仅补充少量需与令牌配合的组件细节。 */
+
+/* Element Plus 暗色变量与自定义令牌二次对齐（dark 模式下 EP 自带 css-vars 优先级较高，此处覆盖） */
+:root.dark {
+  --el-bg-color: var(--bg-surface);
+  --el-bg-color-page: var(--bg-app);
+  --el-bg-color-overlay: var(--bg-elevated);
+  --el-fill-color-blank: var(--bg-surface);
+  --el-fill-color-light: var(--bg-hover);
+  --el-fill-color: var(--bg-surface-2);
+  --el-text-color-primary: var(--text-primary);
+  --el-text-color-regular: var(--text-secondary);
+  --el-border-color: var(--border);
+  --el-border-color-light: var(--border-subtle);
+  --el-border-color-lighter: var(--border-subtle);
+}
+
+/* 表格在深色下的斑马/悬浮细节 */
+.el-table {
+  --el-table-row-hover-bg-color: var(--bg-hover);
+  --el-table-current-row-bg-color: var(--bg-active);
+  --el-table-header-bg-color: var(--bg-surface-2);
+  --el-table-bg-color: var(--bg-surface);
+  --el-table-tr-bg-color: var(--bg-surface);
+  --el-table-border-color: var(--border-subtle);
+  --el-table-text-color: var(--text-primary);
+  --el-table-header-text-color: var(--text-secondary);
+}
+
+/* 下拉菜单 / popper 与令牌对齐 */
+.el-popper.is-light,
+.el-popper.is-dark {
+  background: var(--bg-elevated) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-md) !important;
+  box-shadow: var(--shadow-2) !important;
+}
+.el-popper.is-light .el-popper__arrow::before,
+.el-popper.is-dark .el-popper__arrow::before {
+  background: var(--bg-elevated) !important;
+  border-color: var(--border) !important;
+}
+.el-dropdown-menu__item:not(.is-disabled):hover { background: var(--bg-hover) !important; }
+
+/* 开关、单选、复选的聚焦态 */
+.el-switch:focus-visible,
+.el-radio:focus-visible,
+.el-checkbox:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* 消息提示柔化 */
+.el-message {
+  border-radius: var(--radius-md) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: var(--shadow-2) !important;
+  background: var(--bg-elevated) !important;
+}
+
+/* 表单项帮助文案就近显示的可读性 */
+.el-form-item__error { color: var(--danger-500); }

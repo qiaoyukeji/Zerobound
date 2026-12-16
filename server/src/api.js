@@ -1,0 +1,1167 @@
+'use strict';
+
+const http = require('node:http');
+const https = require('node:https');
+const express = require('express');
+const router = express.Router();
+const config = require('./config');
+const { db, getSetting, setSetting, nowSec, transaction } = require('./db');
+const {
+  issueCaptcha, verifyCaptcha, createSession, getSessionUser, destroySession,
+  isLocked, recordLoginFailure, resetLoginFailure, getUserApps, getUserRoles, logLogin,
+  mfaReasonFor, completeLogin, evaluateGlobal,
+} = require('./auth');
+const {
+  sendJson, hashPassword, verifyPassword, passwordIssue, buildCookie, getClientIp, csvCell,
+  encryptSecret, decryptSecret, normalizeBackend,
+} = require('./util');
+const {
+  generateSecret, otpauthUri, generateRecoveryCodes, saveRecoveryCodes, verifyMfa,
+  isTrustedDevice, trustDevice, listTrustedDevices, removeTrustedDevice,
+  createMfaPending, getMfaPending, consumeMfaPending, verifyCode, hashCode,
+} = require('./mfa');
+const { evaluate, validatePolicy, ipInWhitelist } = require('./policy');
+const alert = require('./alert');
+const { normalizeProxyUrl, isForbiddenHeader } = require('./proxy-agent');
+const { configure, readRuntimeLogs, clearRuntimeLogs } = require('./logger');
+const { logger } = require('./logger');
+
+function ok(res, data = {}) { sendJson(res, 200, { ok: true, ...data }); }
+function fail(res, status, message) { sendJson(res, status, { ok: false, error: message }); }
+function safeInt(v, d = 0) { const n = Number.parseInt(v, 10); return Number.isFinite(n) ? n : d; }
+function safeStr(v, max = 200) { return String(v ?? '').trim().slice(0, max); }
+function fmtTime(ts) {
+  return ts ? new Date(Number(ts) * 1000).toLocaleString('zh-CN', { hour12: false }) : '-';
+}
+function pagination(query) {
+  return {
+    limit: Math.min(Math.max(safeInt(query.limit, 20), 1), 500),
+    offset: Math.max(safeInt(query.offset, 0), 0),
+  };
+}
+/** 统一密码策略：长度 + 字符类别组合 + 不得包含账号名 */
+function validatePassword(pwd, username = '') {
+  return passwordIssue(pwd, {
+    minLen: safeInt(getSetting('password_min_len'), 8),
+    minClasses: safeInt(getSetting('password_min_classes'), 2),
+    username,
+  });
+}
+
+function dayToTs(value) {
+  if (!value) return null;
+  const ts = Date.parse(String(value) + 'T00:00:00');
+  return Number.isFinite(ts) ? Math.floor(ts / 1000) : null;
+}
+
+function requireAuth(req, res, next) {
+  const user = getSessionUser(req);
+  if (!user) return fail(res, 401, '登录已过期，请重新登录');
+  req.user = user;
+  next();
+}
+function requireAdmin(req, res, next) {
+  if (!req.user || !req.user.is_admin) return fail(res, 403, '需要管理员权限');
+  next();
+}
+
+/**
+ * REST API 路由模块
+ * ------------------------------------------------------------------
+ * 承载所有 /api 前缀的接口：认证、会话、用户自助、管理后台 CRUD、
+ * 策略/告警/MFA/日志/传输安全配置等。所有写操作内部记录审计日志，
+ * 管理接口统一经 requireAdmin 中间件鉴权。
+ *
+ * 响应约定：成功 ok(res, data) → { ok: true, ...data }；
+ *          失败 fail(res, msg, status) → { ok: false, error }。
+ * 前端 axios 拦截器据此统一提示并跳转。
+ *
+ * 注意：应用数据的规范化（origin + path_prefix）在 normalizeApp() 中完成，
+ *      保存时同步返回 warning，从源头避免「应用打不开」。
+ */
+
+// ==================== 公共接口 ====================
+
+const APP_VERSION = require('../package.json').version;
+
+router.get('/version', (req, res) => {
+  ok(res, {
+    version: APP_VERSION,
+    brand: '御枢',
+    brandEn: 'AegisGate',
+    product: '零信任应用门户',
+    edition: '企业增强版',
+    buildDate: '2026-12-16',
+    server: 'Node.js ' + process.version,
+  });
+});
+
+router.get('/captcha', (req, res) => {
+  const cap = issueCaptcha();
+  ok(res, { id: cap.id, svg: cap.svg });
+});
+
+function publicUser(user) {
+  return {
+    id: user.id, username: user.username, realName: user.real_name,
+    isAdmin: Boolean(user.is_admin), accountType: user.account_type || 'permanent',
+  };
+}
+
+function setSessionCookie(res, token) {
+  const hours = safeInt(getSetting('session_hours'), 8);
+  res.setHeader('Set-Cookie', buildCookie(config.cookieName, token, {
+    maxAge: hours * 3600, secure: config.secureCookie,
+  }));
+}
+
+router.post('/login', (req, res) => {
+  const { username, password, captchaId, captchaText, deviceId } = req.body || {};
+  const name = safeStr(username, 64);
+  const ip = getClientIp(req, config.trustProxy);
+  const ua = String(req.headers['user-agent'] || '').slice(0, 500);
+  const device = safeStr(deviceId, 200);
+
+  if (!verifyCaptcha(captchaId, captchaText)) return fail(res, 400, '验证码错误或已过期');
+  const user = db.prepare('SELECT * FROM users WHERE username = ?').get(name);
+  if (!user) {
+    logLogin(name, ip, ua, 'fail', '账号不存在');
+    alert.checkLoginFailures(name, ip, ua);
+    return fail(res, 401, '账号或密码错误');
+  }
+  if (user.status !== 1) {
+    logLogin(name, ip, ua, 'fail', '账号已禁用');
+    return fail(res, 403, '账号已被禁用，请联系管理员');
+  }
+  // 临时账号有效期校验
+  if (user.account_type === 'temporary') {
+    const now = nowSec();
+    if (user.valid_from && now < user.valid_from) {
+      logLogin(name, ip, ua, 'fail', '临时账号尚未生效');
+      return fail(res, 403, '临时账号尚未到生效时间');
+    }
+    if (user.valid_until && now > user.valid_until) {
+      logLogin(name, ip, ua, 'fail', '临时账号已过期');
+      return fail(res, 403, '临时账号已过期，请联系管理员');
+    }
+  }
+  if (isLocked(user)) {
+    logLogin(name, ip, ua, 'fail', '账号已锁定');
+    return fail(res, 423, '登录失败次数过多，账号已临时锁定');
+  }
+  if (!verifyPassword(password, user.password_hash)) {
+    recordLoginFailure(user);
+    logLogin(name, ip, ua, 'fail', '密码错误');
+    alert.checkLoginFailures(name, ip, ua);
+    return fail(res, 401, '账号或密码错误');
+  }
+
+  const roleIds = db.prepare('SELECT role_id FROM user_roles WHERE user_id = ?').all(user.id).map((r) => r.role_id);
+  const decision = evaluateGlobal({ userId: user.id, roleIds, ip });
+  if (!decision.allowed) {
+    logLogin(name, ip, ua, 'fail', '访问策略拒绝');
+    alert.raise({ type: 'policy_denied', severity: 'warning', title: '登录被访问策略拒绝',
+      detail: `${decision.reason}（策略 #${decision.policyId}）`, username: name, ip });
+    return fail(res, 403, `当前时间或来源 IP 不允许登录：${decision.reason}`);
+  }
+
+  // 是否需要 MFA 二次验证
+  const reason = mfaReasonFor(user, ip, device, decision.action === 'require_mfa');
+  if (reason && user.totp_enabled && !isTrustedDevice(user.id, device)) {
+    const pending = createMfaPending(user, ip, ua, device, reason);
+    return ok(res, { needMfa: true, mfaToken: pending, mfaReason: reason });
+  }
+  // 强制 MFA 但用户未绑定 → 引导先绑定（放行到 MFA 设置，但仅建立受限会话）
+  if (reason && !user.totp_enabled) {
+    const token = completeLogin(user, ip, ua, device);
+    setSessionCookie(res, token);
+    return ok(res, { user: publicUser(user), mfaEnrollmentRequired: true, mfaReason: reason });
+  }
+
+  const token = completeLogin(user, ip, ua, device);
+  setSessionCookie(res, token);
+  ok(res, { user: publicUser(user) });
+});
+
+/** MFA 二次验证：校验 TOTP 或恢复码，通过后建立正式会话 */
+router.post('/login/mfa', (req, res) => {
+  const { mfaToken, code, trustDevice } = req.body || {};
+  const pending = getMfaPending(mfaToken);
+  if (!pending) return fail(res, 400, '二次验证已过期，请重新登录');
+  const result = verifyMfa(pending.user_id, pending.totp_secret, code);
+  if (!result.ok) {
+    alert.raise({ type: 'mfa_failed', severity: 'warning', title: '二次验证失败',
+      detail: `账号 ${pending.username} 二次验证码错误`, username: pending.username, ip: pending.ip });
+    return fail(res, 400, '验证码错误或已使用');
+  }
+  consumeMfaPending(mfaToken);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(pending.user_id);
+  if (!user || user.status !== 1) return fail(res, 403, '账号状态异常');
+  if (trustDevice) trustDevice(user.id, pending.device_id, pending.ip, pending.ua);
+  const token = completeLogin(user, pending.ip, pending.ua, pending.device_id);
+  setSessionCookie(res, token);
+  ok(res, { user: publicUser(user), mfaMethod: result.method });
+});
+
+router.post('/logout', (req, res) => {
+  destroySession(req.cookies?.[config.cookieName]);
+  res.setHeader('Set-Cookie', buildCookie(config.cookieName, '', { maxAge: 0, secure: config.secureCookie }));
+  ok(res);
+});
+
+router.get('/session', (req, res) => {
+  const user = getSessionUser(req);
+  ok(res, {
+    user: user ? {
+      ...publicUser(user),
+      totpEnabled: Boolean(user.totp_enabled),
+      forceMfa: Boolean(user.force_mfa),
+    } : null,
+    settings: {
+      siteName: getSetting('site_name') || '零信任应用门户',
+      captchaEnabled: getSetting('captcha_enabled') === '1',
+      mfaMode: getSetting('mfa_mode') || 'optional',
+      passwordRules: {
+        minLen: safeInt(getSetting('password_min_len'), 8),
+        minClasses: safeInt(getSetting('password_min_classes'), 2),
+      },
+    },
+  });
+});
+
+// ==================== 员工侧 ====================
+
+router.use(requireAuth);
+
+router.get('/my/apps', (req, res) => ok(res, { apps: getUserApps(req.user.id) }));
+router.get('/my/roles', (req, res) => ok(res, { roles: getUserRoles(req.user.id) }));
+
+router.get('/my/login-logs', (req, res) => {
+  const { limit, offset } = pagination(req.query);
+  const rows = db.prepare(`
+    SELECT id, ip, ua, result, reason, created_at FROM login_logs
+    WHERE username = ? ORDER BY id DESC LIMIT ? OFFSET ?
+  `).all(req.user.username, limit, offset);
+  ok(res, { logs: rows.map((r) => ({ ...r, createdAt: fmtTime(r.created_at) })) });
+});
+
+router.post('/my/password', (req, res) => {
+  const { oldPassword, newPassword } = req.body || {};
+  const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
+  if (!row || !verifyPassword(oldPassword, row.password_hash)) return fail(res, 400, '原密码不正确');
+  const issue = validatePassword(newPassword, req.user.username);
+  if (issue) return fail(res, 400, issue);
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), req.user.id);
+  // 安全加固：修改密码后销毁该账号的其它会话（保留当前会话），避免旧凭据继续有效
+  db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(req.user.id, req.user._token || '');
+  ok(res);
+});
+
+// ---------- 员工侧 MFA 自助管理 ----------
+
+router.get('/my/mfa', (req, res) => {
+  const user = db.prepare('SELECT totp_enabled, force_mfa FROM users WHERE id = ?').get(req.user.id);
+  ok(res, {
+    enabled: Boolean(user.totp_enabled),
+    forceMfa: Boolean(user.force_mfa),
+    devices: listTrustedDevices(req.user.id),
+  });
+});
+
+/** 第一步：生成密钥（未启用），返回 otpauth URI 供扫码 */
+router.post('/my/mfa/setup', (req, res) => {
+  const user = db.prepare('SELECT username, totp_enabled FROM users WHERE id = ?').get(req.user.id);
+  const secret = generateSecret();
+  // 暂存到 mfa_pending，用特殊 token；设置流程在 5 分钟内完成
+  const setupToken = createMfaPending({ id: req.user.id }, getClientIp(req, config.trustProxy), '', '', 'mfa-setup', 300);
+  // 密钥仅在进程内暂存，确认启用后才落库
+  mfaSetupStore.set(setupToken, { secret, expiresAt: Date.now() + 300000, userId: req.user.id });
+  ok(res, { setupToken, secret, uri: otpauthUri(secret, user.username), enabled: Boolean(user.totp_enabled) });
+});
+
+// 设置流程的临时密钥存储（进程内，5 分钟有效）
+const mfaSetupStore = new Map();
+
+/** 生成 MFA 设置二维码 SVG（无需第三方依赖） */
+router.get('/my/mfa/qr.svg', (req, res) => {
+  const pending = mfaSetupStore.get(String(req.query.token || ''));
+  if (!pending || pending.expiresAt < Date.now() || pending.userId !== req.user.id) {
+    return res.status(400).type('svg').send('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  }
+  const { svg: makeSvg } = require('./qrcode');
+  const uri = otpauthUri(pending.secret, req.user.username);
+  res.type('image/svg+xml').set('Cache-Control', 'no-store').send(makeSvg(uri));
+});
+
+/** 第二步：输入验证码确认启用，返回恢复码（仅展示一次） */
+router.post('/my/mfa/enable', (req, res) => {
+  const { setupToken, code } = req.body || {};
+  const pending = mfaSetupStore.get(String(setupToken));
+  if (!pending || pending.expiresAt < Date.now() || pending.userId !== req.user.id) {
+    return fail(res, 400, '设置会话已过期，请重新获取密钥');
+  }
+  if (!verifyCode(pending.secret, code)) return fail(res, 400, '验证码错误，请核对后重试');
+  const recovery = generateRecoveryCodes(10);
+  db.prepare('UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?').run(pending.secret, req.user.id);
+  saveRecoveryCodes(req.user.id, recovery);
+  mfaSetupStore.delete(String(setupToken));
+  ok(res, { recoveryCodes: recovery });
+});
+
+router.post('/my/mfa/disable', (req, res) => {
+  const { password, code } = req.body || {};
+  const user = db.prepare('SELECT password_hash, totp_secret, totp_enabled FROM users WHERE id = ?').get(req.user.id);
+  if (!verifyPassword(password, user.password_hash)) return fail(res, 400, '登录密码错误');
+  if (user.totp_enabled && !verifyMfa(req.user.id, user.totp_secret, code)) {
+    return fail(res, 400, '验证码或恢复码错误');
+  }
+  db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = '' WHERE id = ?").run(req.user.id);
+  db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(req.user.id);
+  ok(res);
+});
+
+router.get('/my/mfa/recovery-codes', (req, res) => {
+  const remaining = db.prepare('SELECT COUNT(*) AS n FROM recovery_codes WHERE user_id = ? AND used = 0').get(req.user.id).n;
+  ok(res, { remaining });
+});
+
+router.post('/my/mfa/recovery-codes/regenerate', (req, res) => {
+  const { code } = req.body || {};
+  const user = db.prepare('SELECT totp_secret FROM users WHERE id = ?').get(req.user.id);
+  if (!verifyCode(user.totp_secret, code)) return fail(res, 400, '验证码错误');
+  const recovery = generateRecoveryCodes(10);
+  saveRecoveryCodes(req.user.id, recovery);
+  ok(res, { recoveryCodes: recovery });
+});
+
+router.delete('/my/mfa/devices/:id', (req, res) => {
+  const removed = removeTrustedDevice(req.user.id, safeInt(req.params.id));
+  if (!removed) return fail(res, 404, '设备不存在');
+  ok(res);
+});
+
+// ==================== 管理侧 ====================
+
+router.use('/admin', requireAdmin);
+
+router.get('/admin/overview', (req, res) => {
+  const oneDayAgo = nowSec() - 86400;
+  ok(res, {
+    overview: {
+      userCount: db.prepare('SELECT COUNT(*) n FROM users').get().n,
+      appCount: db.prepare('SELECT COUNT(*) n FROM apps').get().n,
+      roleCount: db.prepare('SELECT COUNT(*) n FROM roles').get().n,
+      loginToday: db.prepare("SELECT COUNT(*) n FROM login_logs WHERE created_at >= ? AND result = 'success'").get(oneDayAgo).n,
+      accessToday: db.prepare('SELECT COUNT(*) n FROM access_logs WHERE created_at >= ?').get(oneDayAgo).n,
+      alertCount: db.prepare('SELECT COUNT(*) n FROM alerts WHERE handled = 0').get().n,
+      mfaUsers: db.prepare('SELECT COUNT(*) n FROM users WHERE totp_enabled = 1').get().n,
+      policyCount: db.prepare('SELECT COUNT(*) n FROM policies WHERE enabled = 1').get().n,
+    },
+  });
+});
+
+function listUsers() {
+  const rows = db.prepare(`
+    SELECT id, username, real_name, status, is_admin, failed_attempts, locked_until, created_at,
+      totp_enabled, force_mfa, account_type, valid_from, valid_until, last_ip
+    FROM users ORDER BY id
+  `).all();
+  return rows.map((u) => ({
+    ...u,
+    isAdmin: Boolean(u.is_admin),
+    totpEnabled: Boolean(u.totp_enabled),
+    forceMfa: Boolean(u.force_mfa),
+    locked: u.locked_until > nowSec(),
+    accountExpired: u.account_type === 'temporary' && u.valid_until && nowSec() > u.valid_until,
+    roles: db.prepare(`
+      SELECT r.id, r.name FROM roles r
+      JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.id
+    `).all(u.id),
+  }));
+}
+
+router.get('/admin/users', (req, res) => ok(res, { users: listUsers() }));
+
+function accountWindow(body) {
+  const accountType = body.accountType === 'temporary' ? 'temporary' : 'permanent';
+  if (accountType !== 'temporary') return { accountType, validFrom: 0, validUntil: 0 };
+  const from = dayToTs(body.validFrom) || 0;
+  const untilRaw = dayToTs(body.validUntil);
+  const until = untilRaw ? untilRaw + 86399 : 0;
+  if (from && until && from > until) return null;
+  return { accountType, validFrom: from, validUntil: until };
+}
+
+router.post('/admin/users', (req, res) => {
+  const { username, password, realName, roleIds, isAdmin, forceMfa } = req.body || {};
+  const name = safeStr(username, 64);
+  if (!name) return fail(res, 400, '请输入账号');
+  if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) return fail(res, 400, '账号已存在');
+  const pwd = String(password || '');
+  const issue = validatePassword(pwd, name);
+  if (issue) return fail(res, 400, issue);
+  const window = accountWindow(req.body || {});
+  if (!window) return fail(res, 400, '临时账号有效期起止时间不合法');
+
+  const create = transaction(() => {
+    const info = db.prepare(`
+      INSERT INTO users (username, password_hash, real_name, status, is_admin, force_mfa,
+        account_type, valid_from, valid_until, created_at)
+      VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+    `).run(name, hashPassword(pwd), safeStr(realName, 50), isAdmin ? 1 : 0,
+      forceMfa ? 1 : 0, window.accountType, window.validFrom, window.validUntil, nowSec());
+    const uid = Number(info.lastInsertRowid);
+    for (const rid of Array.isArray(roleIds) ? roleIds : []) {
+      db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)').run(uid, safeInt(rid));
+    }
+    return uid;
+  });
+  ok(res, { id: create() });
+});
+
+router.put('/admin/users/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  if (!target) return fail(res, 404, '账号不存在');
+  const body = req.body || {};
+  if (target.id === req.user.id && body.status === 0) return fail(res, 400, '不能禁用当前登录账号');
+  if (target.id === req.user.id && body.isAdmin === false) return fail(res, 400, '不能取消自己的管理员身份');
+
+  const window = accountWindow(body);
+  if (!window) return fail(res, 400, '临时账号有效期起止时间不合法');
+
+  transaction(() => {
+    db.prepare(`UPDATE users SET real_name = ?, status = ?, is_admin = ?, force_mfa = ?,
+      account_type = ?, valid_from = ?, valid_until = ? WHERE id = ?`).run(
+      body.realName === undefined ? target.real_name : safeStr(body.realName, 50),
+      body.status === undefined ? target.status : (body.status ? 1 : 0),
+      body.isAdmin === undefined ? target.is_admin : (body.isAdmin ? 1 : 0),
+      body.forceMfa === undefined ? target.force_mfa : (body.forceMfa ? 1 : 0),
+      window.accountType, window.validFrom, window.validUntil,
+      id,
+    );
+    if (Array.isArray(body.roleIds)) {
+      db.prepare('DELETE FROM user_roles WHERE user_id = ?').run(id);
+      const ins = db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)');
+      for (const rid of body.roleIds) ins.run(id, safeInt(rid));
+    }
+  })();
+  ok(res);
+});
+
+router.delete('/admin/users/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (id === req.user.id) return fail(res, 400, '不能删除当前登录账号');
+  db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  ok(res);
+});
+
+router.post('/admin/users/:id/reset-password', (req, res) => {
+  const id = safeInt(req.params.id);
+  const pwd = String(req.body?.password || '');
+  const target = db.prepare('SELECT username FROM users WHERE id = ?').get(id);
+  const issue = validatePassword(pwd, target?.username || '');
+  if (issue) return fail(res, 400, issue);
+  const info = db.prepare('UPDATE users SET password_hash = ?, failed_attempts = 0, locked_until = 0 WHERE id = ?')
+    .run(hashPassword(pwd), id);
+  if (!info.changes) return fail(res, 404, '账号不存在');
+  ok(res);
+});
+
+router.post('/admin/users/import', (req, res) => {
+  const list = Array.isArray(req.body?.users) ? req.body.users : [];
+  let created = 0;
+  let skipped = 0;
+  const skippedDetails = [];
+  const roleWarnings = [];
+  // 预先索引角色名，避免逐行查询并便于收集未匹配项
+  const roleByName = new Map();
+  for (const r of db.prepare('SELECT id, name FROM roles').all()) roleByName.set(r.name, r.id);
+  transaction(() => {
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i] || {};
+      const line = i + 1;
+      const name = safeStr(item.username, 64);
+      const pwd = String(item.password || '');
+      if (!name) {
+        skipped += 1; skippedDetails.push(`第 ${line} 行：账号为空`); continue;
+      }
+      const pwdIssue = validatePassword(pwd, name);
+      if (pwdIssue) {
+        skipped += 1; skippedDetails.push(`第 ${line} 行「${name}」：${pwdIssue}`); continue;
+      }
+      if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) {
+        skipped += 1; skippedDetails.push(`第 ${line} 行「${name}」：账号已存在`); continue;
+      }
+      const info = db.prepare(`
+        INSERT INTO users (username, password_hash, real_name, status, is_admin, created_at)
+        VALUES (?, ?, ?, 1, 0, ?)
+      `).run(name, hashPassword(pwd), safeStr(item.realName, 50), nowSec());
+      const uid = Number(info.lastInsertRowid);
+      const requestedRoles = Array.isArray(item.roles) ? item.roles : [];
+      const unmatched = [];
+      for (const roleName of requestedRoles) {
+        const rn = safeStr(roleName, 64);
+        const roleId = roleByName.get(rn);
+        if (roleId === undefined) { unmatched.push(rn); continue; }
+        db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)').run(uid, roleId);
+      }
+      if (unmatched.length) {
+        roleWarnings.push(`第 ${line} 行「${name}」：角色 ${unmatched.join('、')} 不存在，已跳过该角色`);
+      }
+      created += 1;
+    }
+  })();
+  ok(res, { created, skipped, skippedDetails, roleWarnings });
+});
+
+// ---------- 角色管理 ----------
+
+router.get('/admin/roles', (req, res) => {
+  const rows = db.prepare(`
+    SELECT r.id, r.name, r.description, r.created_at,
+      (SELECT COUNT(*) FROM user_roles ur WHERE ur.role_id = r.id) AS user_count,
+      (SELECT COUNT(*) FROM role_apps ra WHERE ra.role_id = r.id) AS app_count
+    FROM roles r ORDER BY r.id
+  `).all();
+  const roles = rows.map((r) => ({
+    ...r,
+    appIds: db.prepare('SELECT app_id FROM role_apps WHERE role_id = ?').all(r.id).map((x) => x.app_id),
+  }));
+  ok(res, { roles });
+});
+
+router.post('/admin/roles', (req, res) => {
+  const name = safeStr(req.body?.name, 64);
+  if (!name) return fail(res, 400, '请输入角色名称');
+  if (db.prepare('SELECT 1 FROM roles WHERE name = ?').get(name)) return fail(res, 400, '角色名称已存在');
+  const info = db.prepare('INSERT INTO roles (name, description, created_at) VALUES (?, ?, ?)')
+    .run(name, safeStr(req.body?.description, 200), nowSec());
+  ok(res, { id: Number(info.lastInsertRowid) });
+});
+
+router.put('/admin/roles/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM roles WHERE id = ?').get(id)) return fail(res, 404, '角色不存在');
+  db.prepare('UPDATE roles SET name = ?, description = ? WHERE id = ?')
+    .run(safeStr(req.body?.name, 64), safeStr(req.body?.description, 200), id);
+  ok(res);
+});
+
+router.delete('/admin/roles/:id', (req, res) => {
+  db.prepare('DELETE FROM roles WHERE id = ?').run(safeInt(req.params.id));
+  ok(res);
+});
+
+router.put('/admin/roles/:id/apps', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM roles WHERE id = ?').get(id)) return fail(res, 404, '角色不存在');
+  transaction(() => {
+    db.prepare('DELETE FROM role_apps WHERE role_id = ?').run(id);
+    const ins = db.prepare('INSERT OR IGNORE INTO role_apps (role_id, app_id) VALUES (?, ?)');
+    for (const appId of (Array.isArray(req.body?.appIds) ? req.body.appIds : [])) {
+      ins.run(id, safeInt(appId));
+    }
+  })();
+  ok(res);
+});
+
+// ---------- 应用管理 ----------
+
+const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+
+/**
+ * 校验并规范化自定义 Header 规则。
+ * 规则格式：{ direction: 'request'|'response', action: 'set'|'remove', name, value }
+ * value 支持占位符：{username} / {userId} / {roles} / {ip} / {appId} / {appName}
+ */
+function normalizeHeaderRules(input, fallback = []) {
+  if (input === undefined) {
+    if (!fallback) return { rules: [], error: '' };
+    try {
+      const parsed = JSON.parse(String(fallback || '[]'));
+      return normalizeHeaderRules(Array.isArray(parsed) ? parsed : [], []);
+    } catch {
+      return { rules: [], error: '' };
+    }
+  }
+  if (!Array.isArray(input)) return { rules: [], error: 'Header 规则格式不合法' };
+  if (input.length > 30) return { rules: [], error: 'Header 规则最多 30 条' };
+  const rules = [];
+  for (const item of input) {
+    const r = item || {};
+    const direction = String(r.direction || 'request');
+    const action = String(r.action || 'set');
+    const name = safeStr(r.name, 64);
+    if (!['request', 'response'].includes(direction)) return { rules: [], error: 'Header 方向只能是 request 或 response' };
+    if (!['set', 'remove'].includes(action)) return { rules: [], error: 'Header 操作只能是 set 或 remove' };
+    if (!HEADER_NAME_RE.test(name)) return { rules: [], error: `Header 名称不合法：${name || '(空)'}` };
+    if (isForbiddenHeader(name, direction)) return { rules: [], error: `禁止自定义该 Header：${name}` };
+    const value = action === 'remove' ? '' : safeStr(r.value, 500);
+    if (action === 'set' && !value) return { rules: [], error: `Header「${name}」的值不能为空` };
+    if (/[\r\n\0]/.test(value)) return { rules: [], error: `Header「${name}」的值含非法字符` };
+    rules.push({ direction, action, name, value });
+  }
+  return { rules, error: '' };
+}
+
+function parseHeaderRules(raw) {
+  try {
+    const parsed = JSON.parse(String(raw || '[]'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function normalizeApp(body, existing = {}) {
+  const rawTarget = safeStr(body.targetUrl ?? existing.target_url, 500);
+  const rawPrefix = body.pathPrefix === undefined
+    ? String(existing.path_prefix || '') : safeStr(body.pathPrefix, 200);
+  const normalized = normalizeBackend(rawTarget, rawPrefix);
+  if (!normalized) return null;
+  const pick = (key, oldKey, max = 200) =>
+    body[key] === undefined ? String(existing[oldKey] || '') : safeStr(body[key], max);
+  const headerResult = normalizeHeaderRules(body.headerRules, existing.headers_json);
+  const proxyRaw = body.upstreamProxy === undefined
+    ? String(existing.upstream_proxy || '') : safeStr(body.upstreamProxy, 300);
+  const upstreamProxy = proxyRaw ? normalizeProxyUrl(proxyRaw) : '';
+  const error = headerResult.error
+    || (proxyRaw && !upstreamProxy ? '内层代理地址必须是合法的 HTTP/HTTPS URL' : '');
+  return {
+    name: pick('name', 'name', 64) || '未命名应用',
+    icon: pick('icon', 'icon', 200),
+    description: pick('description', 'description', 500),
+    targetUrl: normalized.targetUrl,
+    pathPrefix: normalized.pathPrefix,
+    warning: normalized.warning,
+    timeoutMs: Math.min(Math.max(safeInt(body.timeoutMs ?? existing.timeout_ms, 30000), 1000), 300000),
+    passCookie: body.passCookie === undefined ? (existing.pass_cookie ?? 1) : (body.passCookie ? 1 : 0),
+    skipTlsVerify: body.skipTlsVerify === undefined ? (existing.skip_tls_verify ?? 0) : (body.skipTlsVerify ? 1 : 0),
+    enabled: body.enabled === undefined ? (existing.enabled ?? 1) : (body.enabled ? 1 : 0),
+    // 二期：水印 / 脱敏 / SSO 代填
+    watermarkEnabled: body.watermarkEnabled === undefined ? (existing.watermark_enabled ?? 0) : (body.watermarkEnabled ? 1 : 0),
+    maskSensitive: body.maskSensitive === undefined ? (existing.mask_sensitive ?? 0) : (body.maskSensitive ? 1 : 0),
+    ssoEnabled: body.ssoEnabled === undefined ? (existing.sso_enabled ?? 0) : (body.ssoEnabled ? 1 : 0),
+    ssoUserField: pick('ssoUserField', 'sso_user_field', 100),
+    ssoPassField: pick('ssoPassField', 'sso_pass_field', 100),
+    ssoUsername: pick('ssoUsername', 'sso_username', 200),
+    ssoAutoSubmit: body.ssoAutoSubmit === undefined ? (existing.sso_auto_submit ?? 1) : (body.ssoAutoSubmit ? 1 : 0),
+    ssoPasswordEnc: body.ssoPassword
+      ? encryptSecret(safeStr(body.ssoPassword, 200))
+      : String(existing.sso_password_enc || ''),
+    // 代理增强：Header 规则与内层代理
+    headerRulesJson: headerResult.error ? '' : JSON.stringify(headerResult.rules),
+    upstreamProxy,
+    error,
+  };
+}
+
+router.get('/admin/apps', (req, res) => {
+  const rows = db.prepare(`
+    SELECT a.*,
+      (SELECT COUNT(*) FROM role_apps ra WHERE ra.app_id = a.id) AS role_count,
+      (SELECT COUNT(*) FROM user_apps ua WHERE ua.app_id = a.id) AS direct_user_count
+    FROM apps a ORDER BY a.id
+  `).all();
+  // 不向前端下发加密后的密码串，仅告知是否已配置
+  const apps = rows.map((r) => {
+    const { sso_password_enc, ...rest } = r;
+    return {
+      ...rest,
+      ssoPasswordSet: Boolean(sso_password_enc),
+      headerRules: parseHeaderRules(rest.headers_json),
+      upstreamProxy: String(rest.upstream_proxy || ''),
+    };
+  });
+  ok(res, { apps });
+});
+
+router.post('/admin/apps', (req, res) => {
+  const a = normalizeApp(req.body || {});
+  if (!a) return fail(res, 400, '后端地址必须是合法的 HTTP/HTTPS URL');
+  if (a.error) return fail(res, 400, a.error);
+  const now = nowSec();
+  const info = db.prepare(`
+    INSERT INTO apps (name, icon, description, target_url, path_prefix, timeout_ms,
+      pass_cookie, skip_tls_verify, enabled, watermark_enabled, mask_sensitive,
+      sso_enabled, sso_user_field, sso_pass_field, sso_username, sso_password_enc, sso_auto_submit,
+      headers_json, upstream_proxy, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(a.name, a.icon, a.description, a.targetUrl, a.pathPrefix, a.timeoutMs,
+    a.passCookie, a.skipTlsVerify, a.enabled, a.watermarkEnabled, a.maskSensitive,
+    a.ssoEnabled, a.ssoUserField, a.ssoPassField, a.ssoUsername, a.ssoPasswordEnc, a.ssoAutoSubmit,
+    a.headerRulesJson, a.upstreamProxy, now, now);
+  ok(res, { id: Number(info.lastInsertRowid), warning: a.warning, targetUrl: a.targetUrl, pathPrefix: a.pathPrefix });
+});
+
+router.put('/admin/apps/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  const existing = db.prepare('SELECT * FROM apps WHERE id = ?').get(id);
+  if (!existing) return fail(res, 404, '应用不存在');
+  const a = normalizeApp(req.body || {}, existing);
+  if (!a) return fail(res, 400, '后端地址必须是合法的 HTTP/HTTPS URL');
+  if (a.error) return fail(res, 400, a.error);
+  db.prepare(`
+    UPDATE apps SET name=?, icon=?, description=?, target_url=?, path_prefix=?, timeout_ms=?,
+      pass_cookie=?, skip_tls_verify=?, enabled=?, watermark_enabled=?, mask_sensitive=?,
+      sso_enabled=?, sso_user_field=?, sso_pass_field=?, sso_username=?, sso_password_enc=?,
+      sso_auto_submit=?, headers_json=?, upstream_proxy=?, updated_at=? WHERE id=?
+  `).run(a.name, a.icon, a.description, a.targetUrl, a.pathPrefix, a.timeoutMs,
+    a.passCookie, a.skipTlsVerify, a.enabled, a.watermarkEnabled, a.maskSensitive,
+    a.ssoEnabled, a.ssoUserField, a.ssoPassField, a.ssoUsername, a.ssoPasswordEnc,
+    a.ssoAutoSubmit, a.headerRulesJson, a.upstreamProxy, nowSec(), id);
+  ok(res, { warning: a.warning, targetUrl: a.targetUrl, pathPrefix: a.pathPrefix });
+});
+
+router.delete('/admin/apps/:id', (req, res) => {
+  db.prepare('DELETE FROM apps WHERE id = ?').run(safeInt(req.params.id));
+  ok(res);
+});
+
+// ---------- 应用直接授权（账号 ↔ 应用）----------
+
+/** 列出所有账号及其对某应用的授权状态：direct=直接授权，viaRole=经角色继承 */
+function appGrantRows(appId) {
+  return db.prepare(`
+    SELECT u.id, u.username, u.real_name AS realName, u.status, u.is_admin AS isAdmin,
+      EXISTS(SELECT 1 FROM user_apps ua WHERE ua.user_id=u.id AND ua.app_id=@app) AS granted,
+      EXISTS(
+        SELECT 1 FROM user_roles ur JOIN role_apps ra ON ra.role_id=ur.role_id
+        WHERE ur.user_id=u.id AND ra.app_id=@app
+      ) AS viaRole
+    FROM users u ORDER BY u.id
+  `).all({ app: appId }).map((r) => ({ ...r, granted: Boolean(r.granted), viaRole: Boolean(r.viaRole) }));
+}
+
+router.get('/admin/apps/:id/users', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM apps WHERE id = ?').get(id)) return fail(res, 404, '应用不存在');
+  ok(res, { users: appGrantRows(id) });
+});
+
+router.put('/admin/apps/:id/users', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM apps WHERE id = ?').get(id)) return fail(res, 404, '应用不存在');
+  const list = Array.isArray(req.body?.userIds) ? req.body.userIds : [];
+  transaction(() => {
+    db.prepare('DELETE FROM user_apps WHERE app_id = ?').run(id);
+    const ins = db.prepare('INSERT OR IGNORE INTO user_apps (user_id, app_id) VALUES (?, ?)');
+    for (const uid of list) {
+      const userId = safeInt(uid);
+      if (db.prepare('SELECT 1 FROM users WHERE id = ?').get(userId)) ins.run(userId, id);
+    }
+  })();
+  ok(res, { count: list.length });
+});
+
+router.get('/admin/users/:id/apps', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) return fail(res, 404, '账号不存在');
+  const rows = db.prepare(`
+    SELECT a.id, a.name, a.description, a.enabled,
+      EXISTS(SELECT 1 FROM user_apps ua WHERE ua.user_id=@uid AND ua.app_id=a.id) AS granted,
+      EXISTS(
+        SELECT 1 FROM user_roles ur JOIN role_apps ra ON ra.role_id=ur.role_id
+        WHERE ur.user_id=@uid AND ra.app_id=a.id
+      ) AS viaRole
+    FROM apps a ORDER BY a.id
+  `).all({ uid: id }).map((r) => ({ ...r, granted: Boolean(r.granted), viaRole: Boolean(r.viaRole) }));
+  ok(res, { apps: rows });
+});
+
+router.put('/admin/users/:id/apps', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) return fail(res, 404, '账号不存在');
+  const list = Array.isArray(req.body?.appIds) ? req.body.appIds : [];
+  transaction(() => {
+    db.prepare('DELETE FROM user_apps WHERE user_id = ?').run(id);
+    const ins = db.prepare('INSERT OR IGNORE INTO user_apps (user_id, app_id) VALUES (?, ?)');
+    for (const appId of list) {
+      const aid = safeInt(appId);
+      if (db.prepare('SELECT 1 FROM apps WHERE id = ?').get(aid)) ins.run(id, aid);
+    }
+  })();
+  ok(res, { count: list.length });
+});
+
+router.post('/admin/apps/:id/check', async (req, res) => {
+  const app = db.prepare('SELECT * FROM apps WHERE id = ?').get(safeInt(req.params.id));
+  if (!app) return fail(res, 404, '应用不存在');
+  let target;
+  try {
+    target = new URL(app.target_url);
+  } catch {
+    return fail(res, 400, '后端地址配置不合法');
+  }
+  const transport = target.protocol === 'https:' ? https : http;
+  // 规范化后 target_url 只含 origin，真实基础路径在 path_prefix；拼接后检测才有意义
+  const basePath = String(app.path_prefix || '').replace(/\/+$/, '') || '';
+  const checkPath = (basePath || '/') || '/';
+  const result = await new Promise((resolve) => {
+    const req2 = transport.request({
+      hostname: target.hostname,
+      port: target.port || (target.protocol === 'https:' ? 443 : 80),
+      path: checkPath,
+      method: 'GET',
+      timeout: 5000,
+      rejectUnauthorized: !app.skip_tls_verify,
+    }, (upstream) => {
+      const status = upstream.statusCode || 0;
+      upstream.resume();
+      resolve({ ok: status < 500, status, message: status < 500 ? '连通正常' : `后端返回 HTTP ${status}` });
+    });
+    req2.on('timeout', () => req2.destroy());
+    req2.on('error', (err) => resolve({ ok: false, message: err.code === 'ETIMEDOUT' ? '连接超时' : err.message }));
+    req2.end();
+  });
+  ok(res, { result });
+});
+
+// ---------- 日志审计 ----------
+
+function logFilters(query, kind) {
+  const clauses = [];
+  const params = [];
+  if (query.username) {
+    clauses.push('username LIKE ?');
+    params.push('%' + safeStr(query.username, 50) + '%');
+  }
+  if (kind === 'login' && query.result) {
+    clauses.push('result = ?');
+    params.push(safeStr(query.result, 20));
+  }
+  if (kind === 'access' && query.appId) {
+    clauses.push('app_id = ?');
+    params.push(safeInt(query.appId));
+  }
+  const from = dayToTs(query.from);
+  const to = dayToTs(query.to);
+  if (from !== null) { clauses.push('created_at >= ?'); params.push(from); }
+  if (to !== null) { clauses.push('created_at <= ?'); params.push(to + 86399); }
+  return { where: clauses.length ? 'WHERE ' + clauses.join(' AND ') : '', params };
+}
+
+router.get('/admin/logs/login', (req, res) => {
+  const { limit, offset } = pagination(req.query);
+  const { where, params } = logFilters(req.query, 'login');
+  const table = 'login_logs';
+  const total = db.prepare(`SELECT COUNT(*) n FROM ${table} ${where}`).get(...params).n;
+  const rows = db.prepare(`SELECT * FROM ${table} ${where} ORDER BY id DESC LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset);
+  ok(res, { total, logs: rows.map((r) => ({ ...r, createdAt: fmtTime(r.created_at) })) });
+});
+
+router.get('/admin/logs/access', (req, res) => {
+  const { limit, offset } = pagination(req.query);
+  const { where, params } = logFilters(req.query, 'access');
+  const total = db.prepare(`SELECT COUNT(*) n FROM access_logs ${where}`).get(...params).n;
+  const rows = db.prepare(`SELECT * FROM access_logs ${where} ORDER BY id DESC LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset);
+  ok(res, { total, logs: rows.map((r) => ({ ...r, createdAt: fmtTime(r.created_at) })) });
+});
+
+router.get('/admin/logs/export', (req, res) => {
+  const isAccess = req.query.type === 'access';
+  const table = isAccess ? 'access_logs' : 'login_logs';
+  const { where, params } = logFilters(req.query, isAccess ? 'access' : 'login');
+  const rows = db.prepare(`SELECT * FROM ${table} ${where} ORDER BY id DESC LIMIT 5000`).all(...params);
+  const header = isAccess
+    ? ['ID', '账号', '应用ID', '应用名称', '方法', '路径', '源IP', '状态', '耗时ms', '时间']
+    : ['ID', '账号', '源IP', '终端UA', '结果', '原因', '时间'];
+  const lines = [header];
+  for (const r of rows) {
+    lines.push(isAccess
+      ? [r.id, r.username, r.app_id, r.app_name, r.method, r.path, r.ip, r.status, r.duration_ms, fmtTime(r.created_at)]
+      : [r.id, r.username, r.ip, r.ua, r.result, r.reason, fmtTime(r.created_at)]);
+  }
+  const csv = '\uFEFF' + lines.map((row) => row.map(csvCell).join(',')).join('\r\n');
+  res.set({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${isAccess ? 'access' : 'login'}-logs.csv"`,
+  }).send(csv);
+});
+
+// ---------- 运行日志（分级 + 文件日志） ----------
+
+router.get('/admin/logs/runtime', (req, res) => {
+  const level = String(req.query.level || '').trim().toLowerCase();
+  const entries = readRuntimeLogs({ level, limit: safeInt(req.query.limit, 200) });
+  if (req.query.format === 'text') {
+    const text = entries.slice().reverse()
+      .map((e) => `${e.time} ${e.level.toUpperCase()} [${e.scope}] ${e.message}`).join('\r\n');
+    res.set({
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="runtime.log"',
+    }).send(text);
+    return;
+  }
+  ok(res, { logs: entries, dir: logger.dir });
+});
+
+router.delete('/admin/logs/runtime', (req, res) => {
+  ok(res, { cleared: clearRuntimeLogs() });
+});
+
+// ---------- 系统设置 ----------
+
+const SETTING_MAP = {
+  siteName: 'site_name',
+  sessionHours: 'session_hours',
+  maxFailed: 'max_failed',
+  lockMinutes: 'lock_minutes',
+  passwordMinLen: 'password_min_len',
+  passwordMinClasses: 'password_min_classes',
+  captchaEnabled: 'captcha_enabled',
+  logRetentionDays: 'log_retention_days',
+  logLevel: 'log_level',
+  fileLogEnabled: 'file_log_enabled',
+  mfaMode: 'mfa_mode',
+  trustedDays: 'trusted_days',
+  alertLoginFailMin: 'alert_login_fail_min',
+  alertHighFreq: 'alert_high_freq',
+  alertWebhook: 'alert_webhook',
+  alertWebhookType: 'alert_webhook_type',
+  alertEmail: 'alert_email',
+  smtpHost: 'smtp_host',
+  smtpPort: 'smtp_port',
+  smtpSecure: 'smtp_secure',
+  smtpUser: 'smtp_user',
+  smtpPass: 'smtp_pass',
+  smtpFrom: 'smtp_from',
+  forceHttps: 'force_https',
+  publicOrigin: 'public_origin',
+};
+
+// 每项设置的类型与合法范围。校验失败应拒绝写入，避免脏配置破坏登录/锁定链路。
+const SETTING_RULES = {
+  siteName: { type: 'str', min: 1, max: 60 },
+  sessionHours: { type: 'int', min: 1, max: 168 },
+  maxFailed: { type: 'int', min: 3, max: 20 },
+  lockMinutes: { type: 'int', min: 1, max: 1440 },
+  passwordMinLen: { type: 'int', min: 6, max: 32 },
+  passwordMinClasses: { type: 'int', min: 0, max: 4 },
+  captchaEnabled: { type: 'enum', values: ['0', '1'] },
+  logRetentionDays: { type: 'int', min: 30, max: 3650 },
+  logLevel: { type: 'enum', values: ['debug', 'info', 'warn', 'error'] },
+  fileLogEnabled: { type: 'enum', values: ['0', '1'] },
+  mfaMode: { type: 'enum', values: ['optional', 'required'] },
+  trustedDays: { type: 'int', min: 1, max: 365 },
+  alertLoginFailMin: { type: 'int', min: 1, max: 100 },
+  alertHighFreq: { type: 'int', min: 10, max: 100000 },
+  alertWebhook: { type: 'str', min: 0, max: 500 },
+  alertWebhookType: { type: 'enum', values: ['wecom', 'dingtalk', 'generic'] },
+  alertEmail: { type: 'str', min: 0, max: 200 },
+  smtpHost: { type: 'str', min: 0, max: 200 },
+  smtpPort: { type: 'int', min: 1, max: 65535 },
+  smtpSecure: { type: 'enum', values: ['0', '1'] },
+  smtpUser: { type: 'str', min: 0, max: 200 },
+  smtpPass: { type: 'str', min: 0, max: 200 },
+  smtpFrom: { type: 'str', min: 0, max: 200 },
+  forceHttps: { type: 'enum', values: ['0', '1'] },
+  publicOrigin: { type: 'str', min: 0, max: 253 },
+};
+
+function validateSetting(apiKey, raw) {
+  const rule = SETTING_RULES[apiKey];
+  if (!rule) return { ok: false };
+  const value = String(raw ?? '');
+  if (rule.type === 'enum') {
+    return rule.values.includes(value) ? { ok: true, value } : { ok: false };
+  }
+  if (rule.type === 'str') {
+    return value.length >= rule.min && value.length <= rule.max
+      ? { ok: true, value } : { ok: false };
+  }
+  // int：必须是十进制整数字符串，且在范围内（拒绝 0、-1、小数、非数字、科学计数法）
+  if (!/^-?\d+$/.test(value)) return { ok: false };
+  const n = Number(value);
+  if (!Number.isSafeInteger(n) || n < rule.min || n > rule.max) return { ok: false };
+  return { ok: true, value: String(n) };
+}
+
+router.get('/admin/settings', (req, res) => {
+  const settings = {};
+  for (const [apiKey, dbKey] of Object.entries(SETTING_MAP)) settings[apiKey] = getSetting(dbKey);
+  // 证书仅回传「是否已配置」的状态，绝不回传私钥明文
+  settings.tlsCertConfigured = Boolean(String(getSetting('https_cert') || '').trim());
+  settings.tlsKeyConfigured = Boolean(String(getSetting('https_key') || '').trim());
+  settings.tlsEnvConfigured = Boolean(config.httpsCert && config.httpsKey);
+  ok(res, { settings });
+});
+
+// 证书 PEM 文本基础校验：必须含 BEGIN/END 标记，长度受限
+function validPem(text, label) {
+  const s = String(text || '').trim();
+  if (!s || s.length > 20000) return false;
+  return s.includes(`-----BEGIN ${label}-----`) && s.includes(`-----END ${label}-----`);
+}
+
+// 后台上传 TLS 证书与私钥（PEM 文本）。证书内容仅落库，重启后由 index.js 加载。
+router.put('/admin/settings/tls', (req, res) => {
+  const cert = String(req.body?.cert || '').trim();
+  const key = String(req.body?.key || '').trim();
+  if (!validPem(cert, 'CERTIFICATE')) return fail(res, 400, '证书格式不合法：需为 PEM 格式 CERTIFICATE');
+  // 私钥标签兼容 RSA PRIVATE KEY / PRIVATE KEY / EC PRIVATE KEY
+  const keyOk = ['PRIVATE KEY', 'RSA PRIVATE KEY', 'EC PRIVATE KEY']
+    .some((label) => validPem(key, label));
+  if (!keyOk) return fail(res, 400, '私钥格式不合法：需为 PEM 格式 PRIVATE KEY');
+  setSetting('https_cert', cert);
+  setSetting('https_key', key);
+  ok(res, { restartRequired: true });
+});
+
+// 清除后台证书（不影响环境变量方式）
+router.delete('/admin/settings/tls', (req, res) => {
+  setSetting('https_cert', '');
+  setSetting('https_key', '');
+  ok(res, { restartRequired: true });
+});
+
+router.put('/admin/settings', (req, res) => {
+  const pending = {};
+  for (const [apiKey, dbKey] of Object.entries(SETTING_MAP)) {
+    if (req.body?.[apiKey] === undefined) continue;
+    const result = validateSetting(apiKey, req.body[apiKey]);
+    if (!result.ok) return fail(res, 400, `设置项 ${apiKey} 的值不合法`);
+    pending[dbKey] = result.value;
+  }
+  for (const [dbKey, value] of Object.entries(pending)) setSetting(dbKey, value);
+  if (pending.log_level !== undefined || pending.file_log_enabled !== undefined) {
+    configure({
+      level: getSetting('log_level'),
+      fileEnabled: getSetting('file_log_enabled') === '1',
+    });
+    logger.info('settings', `运行日志配置已更新：level=${getSetting('log_level')}, file=${getSetting('file_log_enabled')}`);
+  }
+  ok(res);
+});
+
+// ==================== 二期：访问策略管理 ====================
+
+router.get('/admin/policies', (req, res) => {
+  const rows = db.prepare(`
+    SELECT p.*, a.name AS app_name FROM policies p
+    LEFT JOIN apps a ON a.id = p.app_id ORDER BY p.priority ASC, p.id ASC
+  `).all();
+  ok(res, { policies: rows });
+});
+
+router.post('/admin/policies', (req, res) => {
+  const errors = validatePolicy(req.body || {});
+  if (errors.length) return fail(res, 400, errors.join('；'));
+  const b = req.body || {};
+  const info = db.prepare(`
+    INSERT INTO policies (name, enabled, scope, app_id, subject_type, subject_id,
+      days, time_start, time_end, time_mode, ip_whitelist, action, priority, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    safeStr(b.name, 100) || '未命名策略', b.enabled === false ? 0 : 1,
+    String(b.scope), safeInt(b.app_id), String(b.subject_type), safeInt(b.subject_id),
+    safeStr(b.days, 40), safeStr(b.time_start, 5), safeStr(b.time_end, 5),
+    String(b.time_mode), safeStr(b.ip_whitelist, 1000), String(b.action), safeInt(b.priority, 100), nowSec(),
+  );
+  ok(res, { id: Number(info.lastInsertRowid) });
+});
+
+router.put('/admin/policies/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM policies WHERE id = ?').get(id)) return fail(res, 404, '策略不存在');
+  const errors = validatePolicy(req.body || {});
+  if (errors.length) return fail(res, 400, errors.join('；'));
+  const b = req.body || {};
+  db.prepare(`
+    UPDATE policies SET name=?, enabled=?, scope=?, app_id=?, subject_type=?, subject_id=?,
+      days=?, time_start=?, time_end=?, time_mode=?, ip_whitelist=?, action=?, priority=? WHERE id=?
+  `).run(
+    safeStr(b.name, 100) || '未命名策略', b.enabled === false ? 0 : 1,
+    String(b.scope), safeInt(b.app_id), String(b.subject_type), safeInt(b.subject_id),
+    safeStr(b.days, 40), safeStr(b.time_start, 5), safeStr(b.time_end, 5),
+    String(b.time_mode), safeStr(b.ip_whitelist, 1000), String(b.action), safeInt(b.priority, 100), id,
+  );
+  ok(res);
+});
+
+router.delete('/admin/policies/:id', (req, res) => {
+  db.prepare('DELETE FROM policies WHERE id = ?').run(safeInt(req.params.id));
+  ok(res);
+});
+
+/** 策略预演：给定上下文，看会命中哪条策略（便于管理员调试） */
+router.post('/admin/policies/evaluate', (req, res) => {
+  const b = req.body || {};
+  const result = evaluate({
+    userId: safeInt(b.userId), roleIds: Array.isArray(b.roleIds) ? b.roleIds : [],
+    appId: safeInt(b.appId), ip: safeStr(b.ip, 100), nowMs: b.nowMs ? Number(b.nowMs) : Date.now(),
+  });
+  ok(res, { result });
+});
+
+// ==================== 二期：告警中心 ====================
+
+router.get('/admin/alerts', (req, res) => {
+  const { limit, offset } = pagination(req.query);
+  const clauses = [];
+  const params = [];
+  if (req.query.handled === '0' || req.query.handled === '1') {
+    clauses.push('handled = ?'); params.push(Number(req.query.handled));
+  }
+  if (req.query.severity) { clauses.push('severity = ?'); params.push(safeStr(req.query.severity, 20)); }
+  if (req.query.type) { clauses.push('type = ?'); params.push(safeStr(req.query.type, 40)); }
+  const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
+  const total = db.prepare(`SELECT COUNT(*) n FROM alerts ${where}`).get(...params).n;
+  const rows = db.prepare(`SELECT * FROM alerts ${where} ORDER BY id DESC LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset);
+  ok(res, {
+    total,
+    alerts: rows.map((r) => ({ ...r, createdAt: fmtTime(r.created_at) })),
+  });
+});
+
+router.post('/admin/alerts/:id/handle', (req, res) => {
+  db.prepare('UPDATE alerts SET handled = 1 WHERE id = ?').run(safeInt(req.params.id));
+  ok(res);
+});
+
+router.post('/admin/alerts/handle-all', (req, res) => {
+  const info = db.prepare('UPDATE alerts SET handled = 1 WHERE handled = 0').run();
+  ok(res, { updated: info.changes });
+});
+
+router.delete('/admin/alerts/:id', (req, res) => {
+  db.prepare('DELETE FROM alerts WHERE id = ?').run(safeInt(req.params.id));
+  ok(res);
+});
+
+router.delete('/admin/alerts', (req, res) => {
+  const handledOnly = req.query.handled === '1';
+  const info = handledOnly
+    ? db.prepare('DELETE FROM alerts WHERE handled = 1').run()
+    : db.prepare('DELETE FROM alerts').run();
+  ok(res, { deleted: info.changes });
+});
+
+router.post('/admin/alerts/test-notify', async (req, res) => {
+  const id = alert.raise({
+    type: 'test', severity: 'info', title: '告警通道测试',
+    detail: `这是一条测试告警，用于验证通知通道。操作人：${req.user.username}`,
+    username: req.user.username, ip: getClientIp(req, config.trustProxy),
+  });
+  if (!id) return fail(res, 429, '触发过于频繁，请 60 秒后再试');
+  await alert.notify(id);
+  const row = db.prepare('SELECT notify_sent FROM alerts WHERE id = ?').get(id);
+  ok(res, { sent: Boolean(row.notify_sent), id });
+});
+
+// 管理员重置用户 MFA（账号丢失验证器时的事务恢复）
+router.post('/admin/users/:id/reset-mfa', (req, res) => {
+  const id = safeInt(req.params.id);
+  const info = db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = '', force_mfa = 0 WHERE id = ?").run(id);
+  if (!info.changes) return fail(res, 404, '账号不存在');
+  db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(id);
+  db.prepare('DELETE FROM trusted_devices WHERE user_id = ?').run(id);
+  db.prepare('DELETE FROM mfa_pending WHERE user_id = ?').run(id);
+  ok(res);
+});
+
+module.exports = router;

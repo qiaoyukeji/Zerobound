@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>二期功能说明 · Web 型零信任应用门户</title>
+<style>
+:root{
+  --bg:#f4f6fa;--surface:#fff;--surface-2:#f8fafc;--border:#e4e8f0;--border-strong:#d4dae6;
+  --text:#1b2430;--text-2:#5a6678;--text-3:#8b95a6;
+  --brand:#4062b8;--brand-soft:#eef2fc;
+  --ok:#1f9d6b;--ok-bg:#e6f6ef;--warn:#b7791f;--warn-bg:#fdf3e0;--no:#d14343;--no-bg:#fdecec;--info:#3f6fb5;--info-bg:#eaf1fb;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 4px 16px rgba(16,24,40,.05);
+  --r:10px;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#161b22;--surface:#1e242d;--surface-2:#242b35;--border:#313a46;--border-strong:#3d4856;
+    --text:#e8edf4;--text-2:#aab4c2;--text-3:#7d8899;
+    --brand:#8aa5e8;--brand-soft:#242f4a;
+    --ok:#4fd1a0;--ok-bg:#183a30;--warn:#e5b567;--warn-bg:#3a2f1c;--no:#f07777;--no-bg:#3d2424;--info:#8aa5e8;--info-bg:#242f4a;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 20px rgba(0,0,0,.25);
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:40px 24px 72px}
+h1{font-size:26px;font-weight:650;margin:0 0 6px;letter-spacing:-.3px}
+.sub{color:var(--text-2);margin:0 0 28px;font-size:14px}
+h2{font-size:18px;font-weight:620;margin:36px 0 14px;display:flex;align-items:center;gap:10px}
+h2::before{content:"";width:4px;height:18px;background:var(--brand);border-radius:3px}
+.card,.banner{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow)}
+.banner{padding:22px 24px;margin-bottom:18px}
+.banner-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.verdict{font-size:15px;font-weight:600;color:var(--ok)}
+.verdict small{display:block;font-weight:400;color:var(--text-2);font-size:13px;margin-top:4px}
+.ring{display:flex;align-items:center;gap:14px}
+.ring .num{font-size:34px;font-weight:700;letter-spacing:-1px;color:var(--ok)}
+.ring .lbl{font-size:12px;color:var(--text-2);line-height:1.3}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0 4px}
+.stat{padding:16px 18px;text-align:center}
+.stat .v{font-size:26px;font-weight:700;line-height:1.1}
+.stat .k{font-size:12px;color:var(--text-2);margin-top:4px}
+.stat.ok .v{color:var(--ok)}.stat.info .v{color:var(--info)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+.tbl-wrap{border:1px solid var(--border);border-radius:var(--r);overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
+.wrap-tbl{overflow-x:auto}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--surface-2);color:var(--text-2);font-weight:600;font-size:12px;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td:first-child{white-space:nowrap;font-weight:500}
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
+.b-ok{color:var(--ok);background:var(--ok-bg)}.b-warn{color:var(--warn);background:var(--warn-bg)}.b-info{color:var(--info);background:var(--info-bg)}
+code{font-family:var(--mono);font-size:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:1px 5px;color:var(--text)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.feat{padding:18px 20px}
+.feat .ft{font-weight:650;font-size:15px;display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.feat .ft .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.feat .fd{color:var(--text-2);font-size:13px;line-height:1.7}
+.feat .fd b{color:var(--text)}
+.feat .fl{margin-top:10px;font-size:12px;color:var(--text-3);font-family:var(--mono)}
+ul.clean{margin:0;padding-left:18px}ul.clean li{margin:5px 0}
+.note{padding:14px 18px;background:var(--brand-soft);border-radius:var(--r);border:1px solid var(--border);color:var(--text-2);font-size:13px;line-height:1.7}
+.note b{color:var(--text)}
+.foot{margin-top:36px;padding-top:18px;border-top:1px solid var(--border);color:var(--text-3);font-size:12px}
+@media(max-width:720px){.stats{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}th,td{padding:9px 10px;font-size:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>二期功能说明</h1>
+  <p class="sub">Web 型零信任应用门户（轻量 WebVPN） · 对标深信服 aTrust / 网瑞达 WebVPN 的能力落地 · 2026-12</p>
+
+  <div class="banner">
+    <div class="banner-top">
+      <div class="verdict">二期 5 项需求全部完成，并新增 4 项竞品对标增强
+        <small>PRD 第八章扩展项已实现；SAML/OIDC 标准协议对接以「表单代填」覆盖无标准协议系统，列为后续按需扩展</small>
+      </div>
+      <div class="ring"><div class="num">54</div><div class="lbl">二期自动化测试<br>全部通过</div></div>
+    </div>
+    <div class="stats">
+      <div class="card stat ok"><div class="v">5/5</div><div class="k">二期需求完成</div></div>
+      <div class="card stat ok"><div class="v">+4</div><div class="k">竞品对标增强</div></div>
+      <div class="card stat info"><div class="v">28/28</div><div class="k">一期回归通过</div></div>
+      <div class="card stat info"><div class="v">0</div><div class="k">新增第三方依赖</div></div>
+    </div>
+  </div>
+
+  <h2>一、PRD 二期需求落地</h2>
+  <div class="grid2">
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>① 双因素认证 TOTP</div>
+      <div class="fd">基于 <b>RFC 6238</b>（HMAC-SHA1 / 30 秒 / 6 位），兼容 Microsoft Authenticator、Google Authenticator 等主流验证器。含<b>恢复码</b>（一次性、哈希存储）、<b>可信设备 30 天免验证</b>、管理员强制开启与一键重置。登录改为「密码 → 二次验证」两步，密码正确但需 MFA 时签发 5 分钟短期票据，验证通过才建立正式会话。</div>
+      <div class="fl">mfa.js · otpauth URI + 纯前端零依赖二维码</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>② 访问策略（时段/IP/主体）</div>
+      <div class="fd">策略模型为<b>主体（全体/用户/角色）× 资源（全局/应用）× 条件（星期/时段/源 IP CIDR）× 动作（拒绝/放行/要求 MFA）</b>。按优先级升序、首个命中生效；支持跨午夜时段与「时段外」条件。全局策略在登录时校验，应用策略在每次代理请求校验。后台提供<b>策略预演</b>用于排障。</div>
+      <div class="fl">policy.js · evaluate / evaluateGlobal / 预演接口</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>③ 网页水印</div>
+      <div class="fd">由<b>代理层向 HTML 注入脚本</b>实现，不依赖被代理系统改造：斜向平铺、半透明、<code>pointer-events:none</code>，内容为<b>账号 + 源 IP + 时间</b>，覆盖全屏以对抗截图裁切。按应用粒度开关。</div>
+      <div class="fl">proxy.js · buildWatermarkScript()</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>④ 应用单点登录（代填）</div>
+      <div class="fd">针对无标准协议的老系统，代理在响应页面注入代填脚本，按配置的输入框 name/id 自动填入账号密码并可自动提交。密码以 <b>AES-256-GCM 加密</b>落库，接口不下发密文，仅回传「是否已配置」。管理员可按应用配置代填账号、密码、字段名。</div>
+      <div class="fl">proxy.js + util.js · encryptSecret / decryptSecret</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>⑤ 异常告警</div>
+      <div class="fd">检测<b>登录失败超阈值、新设备登录、异地 IP、高频访问、策略拦截、MFA 验证失败</b>，写入告警中心（筛选/处理/清理/测试）。通知支持 <b>Webhook</b>（企业微信 / 钉钉 / 通用 JSON）与<b>邮件</b>（内置 SMTP，SSL 与 STARTTLS），同类告警 60 秒去重。</div>
+      <div class="fl">alert.js + smtp.js · 零依赖 SMTP 客户端</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>附：条件化 MFA</div>
+      <div class="fd">借鉴 aTrust 的自适应认证：未绑定验证器时按用户/全局策略引导绑定；已绑定用户在<b>新设备</b>登录时要求二次验证，勾选信任后按系统设定天数免验证；策略可要求特定应用必须 MFA。</div>
+      <div class="fl">auth.js · mfaReasonFor()</div>
+    </div>
+  </div>
+
+  <h2>二、竞品对标增强（同期实现）</h2>
+  <div class="tbl-wrap wrap-tbl">
+    <table>
+      <thead><tr><th>能力</th><th>竞品参考</th><th>本系统实现</th><th>状态</th></tr></thead>
+      <tbody>
+        <tr><td>临时账号</td><td>网瑞达 WebVPN 临时身份</td><td>账号类型=临时，设置生效/到期日期，到期后无法登录且已有会话即时失效</td><td><span class="badge b-ok">已实现</span></td></tr>
+        <tr><td>敏感数据脱敏</td><td>网瑞达采购条款</td><td>代理层对页面文本节点脱敏身份证、手机号、银行卡；保护 script/style 内容不被破坏</td><td><span class="badge b-ok">已实现</span></td></tr>
+        <tr><td>WebSocket 代理</td><td>aTrust Web 代理</td><td>开启 ws 代理，升级请求单独鉴权 + 策略校验后转发，适用于实时类内网应用</td><td><span class="badge b-ok">已实现</span></td></tr>
+        <tr><td>转发协议修正</td><td>一期测试遗留建议</td><td>X-Forwarded-Proto 按实际协议/反向代理头生成，不再硬编码 https</td><td><span class="badge b-ok">已实现</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>三、主要改动文件</h2>
+  <div class="tbl-wrap wrap-tbl">
+    <table>
+      <thead><tr><th>层</th><th>文件</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>后端</td><td><code>src/mfa.js</code> <code>src/policy.js</code> <code>src/alert.js</code> <code>src/smtp.js</code> <code>src/qrcode.js</code></td><td>新增 5 个能力模块：MFA、策略引擎、告警、SMTP、二维码</td></tr>
+        <tr><td>后端</td><td><code>src/db.js</code></td><td>幂等迁移：新增 5 张表与 14 个扩展列，兼容已有数据库与两种 SQLite 引擎</td></tr>
+        <tr><td>后端</td><td><code>src/api.js</code> <code>src/auth.js</code> <code>src/proxy.js</code> <code>src/index.js</code> <code>src/util.js</code></td><td>登录两步化、二期 API、代理增强、WebSocket 升级、加密工具</td></tr>
+        <tr><td>前端</td><td><code>views/admin/Policies.vue</code> <code>views/admin/Alerts.vue</code></td><td>新增访问策略管理、告警中心两个后台页面</td></tr>
+        <tr><td>前端</td><td><code>views/Login.vue</code> <code>views/Profile.vue</code> <code>views/admin/{Apps,Users,Settings,Dashboard,Layout}.vue</code></td><td>MFA 登录步骤与个人中心、应用/账号/设置扩展、菜单与概览</td></tr>
+        <tr><td>验证</td><td><code>server/phase2-test.js</code></td><td>二期自动化测试 54 项，临时端口+临时数据库，不污染运行实例</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>四、使用要点</h2>
+  <div class="note">
+    <b>开启 MFA：</b>员工在「个人中心 → 双因素认证」扫码绑定并保存恢复码；管理员可在系统设置强制全体启用，或在账号管理对指定用户强制开启。<br>
+    <b>配置策略：</b>管理员在「访问策略」新建规则，注意优先级——数字越小越先匹配；可用「策略预演」验证命中结果。<br>
+    <b>告警通知：</b>在「系统设置 → 告警通知」填写企业微信/钉钉机器人 Webhook 地址；邮件通道需填 SMTP 服务器、账号、密码（可用「发送测试告警」验证）。<br>
+    <b>水印/脱敏/SSO：</b>均在「内网应用 → 编辑」中按应用开关；SSO 代填需按目标系统登录页填写用户名/密码输入框的 name 或 id。
+  </div>
+
+  <h2>五、已知边界与后续扩展</h2>
+  <div class="note">
+    <b>SAML / OIDC 标准协议对接：</b>本期以表单代填覆盖无标准协议系统；如需对接单位统一身份认证（CAS/OAuth2/SAML），需按具体平台协议单点对接。<br>
+    <b>水印对抗：</b>水印由 HTML 注入实现，可被禁用 JS 的客户端绕过；如需强制防截屏需配合终端沙箱（超出纯浏览器方案范围）。<br>
+    <b>数据脱敏：</b>基于正则匹配文本节点，对图片中的文字、JS 动态渲染内容无效；高敏感场景建议后端系统自行脱敏。<br>
+    <b>终端环境检测：</b>aTrust 的深度基线核查（补丁/杀软/进程）需客户端支持，本系统作为免客户端门户仅实现轻量设备指纹与 IP/时段策略。
+  </div>
+
+  <h2>六、遗留项补齐（本轮）</h2>
+  <div class="grid2">
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>P0：对外强制 HTTPS 跳转</div>
+      <div class="fd">新增 <b>force_https / public_origin</b> 设置：开启后所有 HTTP 明文请求 <b>301 跳转</b>至 HTTPS；识别 <code>X-Forwarded-Proto: https</code>（前置反代终止 TLS 场景）视为已加密不跳转；<b>/healthz 豁免</b>避免探针失败。关键保护：当「既无证书又未填对外域名」时自动跳过跳转，防止配置失误导致跳转循环、服务不可访问。域名经规范化处理（剥离协议与路径），规避开放重定向。</div>
+      <div class="fl">index.js · 强制跳转中间件（路由前）</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>P0：后台证书 / 域名可视化配置</div>
+      <div class="fd">设置页新增「传输安全」标签：可粘贴 <b>PEM 证书 + 私钥</b>上传、一键清除、查看配置状态；私钥<b>不回显</b>，证书格式先校验再落库。启动加载优先级为<b>环境变量证书文件 &gt; 后台数据库证书</b>，兼容桌面版无证书场景。上传/清除后提示<b>重启生效</b>（TLS 在进程启动时确定）。</div>
+      <div class="fl">api.js（/admin/settings/tls）· Settings.vue · db.js</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>P1：批量导入角色名不再静默忽略</div>
+      <div class="fd">批量导入账号时，未匹配的角色名与跳过原因（密码过短、账号已存在、账号为空）按<b>行号明细</b>返回，前端以结果对话框列出，便于管理员一次性修正；存在的角色仍正常授予。</div>
+      <div class="fl">api.js（/admin/users/import）· Users.vue</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>验证</div>
+      <div class="fd">新增传输安全自动化测试 <b>23/23 通过</b>（跳转、防死循环、健康检查豁免、域名规范化、证书校验/状态/清除、批量导入告警）；一期回归 <b>28/28</b>、二期回归 <b>54/54</b> 均通过；前端重新构建、服务已重启，托管最新产物。</div>
+      <div class="fl">server/https-test.js</div>
+    </div>
+  </div>
+  <div class="note">
+    <b>部署提示：</b>生产环境开启强制 HTTPS 前，务必先配置好证书或对外域名并验证 HTTPS 可访问，再通过后台开启跳转。若采用前置 nginx 终止 TLS，请在环境变量设置 <code>TRUST_PROXY=1</code> 与 <code>SECURE_COOKIE=1</code>，使会话 Cookie 带 Secure 标志。
+  </div>
+
+  <h2>七、可选建议项补齐（本轮）</h2>
+  <div class="grid2">
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>代理自定义 Header 规则 + 内层代理</div>
+      <div class="fd">应用可配置最多 30 条 <b>请求/响应 Header 规则</b>（设置或删除），值支持 <code>{username}</code> / <code>{userId}</code> / <code>{roles}</code> / <code>{ip}</code> / <code>{appId}</code> / <code>{appName}</code> 占位符；自动拒绝 Host、Content-Length、Connection、Set-Cookie 等逐跳 Header。新增<b>内层正向代理</b>配置（HTTP/HTTPS + Basic 认证），基于 Node 内置模块实现 CONNECT 隧道，适用于门户无法直连内网应用的场景。请求头在代理前写入，避免自定义 Agent 下 Header 已发送的问题。</div>
+      <div class="fl">proxy-agent.js · proxy.js · api.js · Apps.vue</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>密码复杂度组合校验</div>
+      <div class="fd">新增可配置 <b>passwordMinClasses</b>（0～4 类字符：小写/大写/数字/符号，默认 2），与最小长度叠加生效，并拒绝<b>密码包含账号名</b>。覆盖创建账号、管理员重置、批量导入、自助改密四条链路；会话接口下发规则供前端展示提示，导入逐行返回不合规原因。</div>
+      <div class="fl">util.js · api.js · db.js · Settings.vue / Users.vue / Profile.vue</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>应用自定义图标接入</div>
+      <div class="fd">数据库 <code>apps.icon</code> 字段终于在前端闭环：管理端可选择 15 种内置 Fluent 风格图标，也可直接填写图片 URL（http/https/站内路径/data:image）；员工门户应用橱窗按类型渲染图标并带加载失败回退。</div>
+      <div class="fl">icon.js · Apps.vue · Portal.vue · theme.css</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>日志分级 + 文件日志</div>
+      <div class="fd">新增零依赖分级日志（debug/info/warn/error），支持<b>按天滚动文件</b>（单文件 20MB、保留 3 份轮转），环境变量 <code>LOG_LEVEL</code> / <code>FILE_LOG_ENABLED</code> / <code>LOG_DIR</code> 优先于后台设置。管理后台「日志审计 → 运行日志」可按级别筛选、下载、清空当天文件；数据库业务审计日志不受影响。</div>
+      <div class="fl">logger.js · index.js / proxy.js / alert.js · Logs.vue / Settings.vue</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>验证结果</div>
+      <div class="fd">新增代理增强 <b>19/19</b>、密码策略 <b>12/12</b>、分级日志 <b>11/11</b> 全部通过；一期冒烟 <b>14/14</b>、功能回归 <b>28/28</b>、二期 <b>54/54</b>、HTTPS <b>23/23</b> 回归通过。前端构建成功，服务已重启并托管最新 <code>index-C3_zThlt.js</code>，<code>/healthz</code> 与 <code>/login</code> 均返回 200。</div>
+      <div class="fl">proxy-enhance-test.js · password-policy-test.js · logger-test.js</div>
+    </div>
+  </div>
+  <h2>八、易用性与可用性修复（本轮）</h2>
+  <div class="grid">
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>修复「应用打不开」：后端地址规范化</div>
+      <div class="fd">常见误配置是把浏览器地址栏含子路径与 <code>#hash</code> 的完整 URL 粘到「后端地址」，又重复填写「路径前缀」，代理把两段路径叠加（如 <code>/token/wrong/assets/app.js</code>）；后端是 SPA 时对未知路径返回 <code>index.html</code>，JS 资源拿到 HTML 后页面白屏。新增 <code>normalizeBackend()</code>：后端地址只保留 <code>协议+域名+端口</code>，丢弃 query/hash，地址自带路径与前缀语义重复时自动去重、两者无关时以地址真实路径为准并返回告警。三处生效：<b>创建/编辑时规范化并提示</b>、<b>启动时迁移历史脏数据</b>、<b>代理层防御性去重</b>。表单新增「最终代理目标」实时预览，「连通检测」也改为检测完整基础路径。</div>
+      <div class="fl">util.js · db.js · api.js · proxy.js · Apps.vue</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>新增「按账号直接分配应用」</div>
+      <div class="fd">此前授权只能走「角色权限 → 授权应用 → 账号管理 → 分配角色」四步，入口隐蔽。新增 <code>user_apps</code> 直连授权表，权限校验与用户应用列表<b>同时兼容角色继承与直接授权</b>（ UNION 合并）。管理端两处均可见：「内网应用 → 分配用户」直接勾选账号；「账号管理 → 分配应用」反向勾选；两侧互相回显并标记「角色」继承来源。新建应用成功后主动提示去分配用户。删除账号/应用由外键级联清理授权。</div>
+      <div class="fl">db.js · auth.js · api.js · api.js(web) · Apps.vue · Users.vue</div>
+    </div>
+    <div class="card feat">
+      <div class="ft"><span class="dot"></span>验证结果</div>
+      <div class="fd">新增地址规范化 + 直接授权回归 <b>14/14</b> 全部通过（含「代理 JS 资源不再被 SPA 兜底成 HTML」「取消授权后 403」「角色继承向后兼容」「启动时迁移历史脏地址」）。全量回归：冒烟 <b>14/14</b>、功能 <b>28/28</b>、二期 <b>54/54</b>、HTTPS <b>23/23</b>、代理增强 <b>19/19</b>、密码策略 <b>12/12</b>、日志 <b>11/11</b>。前端重建，Tauri 资源已同步，服务重启后托管最新 <code>index-DA3-8pkp.js</code>，<code>/healthz</code> 与 <code>/login</code> 均返回 200。</div>
+      <div class="fl">grant-path-test.js</div>
+    </div>
+  </div>
+  <div class="note">
+    <b>配置提示：</b>创建应用时「后端地址」只填协议+域名+端口（如 <code>http://10.0.0.10:8080</code>），不要粘贴带页面路径或 <code>#</code> 的完整网址；若后端应用不在根路径，把子路径填到「路径前缀」。历史已存在的错误配置会在服务启动时自动规范化并写入日志。授权时若用户已通过角色获得权限，会标记「角色」，无需重复勾选。
+  </div>
+
+  <div class="foot">Web 型零信任应用门户 · 二期功能说明 · 自动化测试 54/54 + 传输安全 23/23 + 代理增强 19/19 + 密码策略 12/12 + 日志 11/11 + 地址与授权修复 14/14 通过，一期回归 28/28 通过 · 全部零新增第三方依赖</div>
+</div>
+</body>
+</html>

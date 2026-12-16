@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>零信任应用门户 · UI/UX 设计规范</title>
+<script>
+  (function(){var r=document.documentElement,t=localStorage.getItem('ds.theme')||'system',d=matchMedia('(prefers-color-scheme: dark)').matches;var dark=t==='dark'||(t==='system'&&d);if(dark)r.classList.add('dark');r.style.colorScheme=dark?'dark':'light';})();
+</script>
+<style>
+:root{
+  color-scheme:light;
+  --brand-50:#eef2fb;--brand-100:#dce5f7;--brand-200:#b9c9ee;--brand-300:#8ea6e1;--brand-400:#6483d0;--brand-500:#4062b8;--brand-600:#34509c;--brand-700:#2a407c;
+  --accent-50:#e9f6f4;--accent-100:#cbe9e4;--accent-500:#2f8f83;--accent-600:#247469;
+  --danger-50:#fdeeee;--danger-500:#c0392b;--warn-50:#fdf4e3;--warn-500:#b7791f;--success-50:#e9f6ef;--success-500:#2f855a;--info-50:#eaf2fb;--info-500:#2b6cb0;
+  --bg-app:#f3f5f9;--bg-surface:#fff;--bg-surface-2:#f7f9fc;--bg-elevated:#fff;--bg-hover:#f2f5fa;--bg-active:#e9eef7;
+  --border-subtle:#eceff5;--border:#e2e7f0;--border-strong:#d3dae6;
+  --text-primary:#1b2434;--text-secondary:#5a6577;--text-tertiary:#8a94a6;--text-disabled:#b6bfcd;--text-on-brand:#fff;
+  --shadow-1:0 1px 2px rgba(20,32,60,.04),0 1px 3px rgba(20,32,60,.03);
+  --shadow-2:0 2px 6px rgba(20,32,60,.05),0 6px 16px rgba(20,32,60,.04);
+  --shadow-3:0 6px 16px rgba(20,32,60,.06),0 16px 40px rgba(20,32,60,.06);
+  --radius-sm:6px;--radius-md:8px;--radius-pill:999px;
+  --dur-1:180ms;--dur-2:220ms;--dur-3:280ms;--ease:cubic-bezier(.2,0,0,1);--ease-in:cubic-bezier(.05,.7,.1,1);
+  --font:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
+}
+:root.dark{
+  color-scheme:dark;
+  --brand-50:#1b2440;--brand-100:#26345a;--brand-200:#344778;--brand-300:#4a61a0;--brand-400:#6782c4;--brand-500:#8aa5e8;--brand-600:#a3b9f0;--brand-700:#c0cff5;
+  --accent-50:#123330;--accent-100:#1a4a45;--accent-500:#4fc2b4;--accent-600:#6fd4c7;
+  --danger-50:#3a1f1e;--danger-500:#ef8a80;--warn-50:#3a2f18;--warn-500:#e3b657;--success-50:#173329;--success-500:#63c39a;--info-50:#172b40;--info-500:#79b0ea;
+  --bg-app:#1b2029;--bg-surface:#242a35;--bg-surface-2:#2b323e;--bg-elevated:#2c3441;--bg-hover:#313a47;--bg-active:#3a4554;
+  --border-subtle:#2f3743;--border:#39424f;--border-strong:#4a5463;
+  --text-primary:#eef2f8;--text-secondary:#aab4c3;--text-tertiary:#7f8a9a;--text-disabled:#596473;--text-on-brand:#101725;
+  --shadow-1:0 1px 2px rgba(0,0,0,.20);--shadow-2:0 2px 8px rgba(0,0,0,.26);--shadow-3:0 8px 24px rgba(0,0,0,.32);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:var(--font);font-size:14px;line-height:1.7;color:var(--text-primary);background:var(--bg-app);-webkit-font-smoothing:antialiased;transition:background var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
+:focus-visible{outline:2px solid var(--brand-500);outline-offset:2px;border-radius:var(--radius-sm)}
+a{color:var(--brand-500);text-decoration:none}
+
+/* layout */
+.wrap{max-width:1080px;margin:0 auto;padding:0 28px}
+header.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg-surface) 88%,transparent);backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);border-bottom:1px solid var(--border-subtle)}
+.top .wrap{height:60px;display:flex;align-items:center;justify-content:space-between}
+.brand{display:flex;align-items:center;gap:11px;font-weight:650;font-size:15px}
+.brand .mark{width:30px;height:30px;border-radius:9px;background:var(--brand-500);color:var(--text-on-brand);display:inline-flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 2px 8px rgba(64,98,184,.22)}
+.brand small{color:var(--text-tertiary);font-weight:400;font-size:12px}
+.topnav{display:flex;gap:4px;align-items:center}
+.topnav a{padding:6px 11px;border-radius:var(--radius-sm);color:var(--text-secondary);font-size:13px;transition:background var(--dur-1) var(--ease),color var(--dur-1) var(--ease)}
+.topnav a:hover{background:var(--bg-hover);color:var(--text-primary)}
+.btn{border:1px solid var(--border);background:var(--bg-surface);color:var(--text-primary);border-radius:var(--radius-sm);padding:7px 13px;cursor:pointer;font-family:var(--font);font-size:13px;transition:all var(--dur-1) var(--ease)}
+.btn:hover{background:var(--bg-hover);border-color:var(--border-strong)}
+.btn:active{background:var(--bg-active)}
+.btn.primary{background:var(--brand-500);border-color:var(--brand-500);color:var(--text-on-brand)}
+.btn.primary:hover{background:var(--brand-600)}
+
+/* hero */
+.hero{padding:56px 0 40px}
+.hero h1{font-size:32px;font-weight:680;letter-spacing:-.6px;margin:0 0 12px}
+.hero p{font-size:15px;color:var(--text-secondary);max-width:680px;margin:0}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
+.badge{font-size:12px;padding:5px 11px;border-radius:var(--radius-pill);background:var(--bg-surface);border:1px solid var(--border);color:var(--text-secondary)}
+.badge b{color:var(--brand-500);font-weight:600}
+
+/* sections */
+section{padding:20px 0 44px}
+.sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:6px}
+.sec-head .num{font-size:13px;font-weight:700;color:var(--brand-500);font-variant-numeric:tabular-nums}
+section h2{font-size:22px;font-weight:660;letter-spacing:-.3px;margin:0}
+.sec-desc{color:var(--text-secondary);margin:6px 0 24px;font-size:14px}
+h3{font-size:15px;font-weight:640;margin:28px 0 12px}
+
+.card{background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--radius-md);box-shadow:var(--shadow-1);padding:22px 24px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media(max-width:820px){.grid2,.grid3{grid-template-columns:1fr}.topnav{display:none}}
+
+/* table */
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--border-subtle);vertical-align:top}
+thead th{background:var(--bg-surface-2);color:var(--text-secondary);font-weight:600;position:sticky;top:0}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover td{background:var(--bg-hover)}
+td code,p code,li code{font-family:ui-monospace,"Cascadia Code",Consolas,monospace;font-size:12px;background:var(--bg-hover);border:1px solid var(--border-subtle);padding:1px 6px;border-radius:4px;color:var(--brand-600)}
+:root.dark td code,:root.dark li code{color:var(--brand-400)}
+.tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:var(--radius-sm);font-weight:600;white-space:nowrap}
+.tag.ok{background:var(--success-50);color:var(--success-500)}
+.tag.no{background:var(--danger-50);color:var(--danger-500)}
+.tag.mid{background:var(--warn-50);color:var(--warn-500)}
+.tag.info{background:var(--info-50);color:var(--info-500)}
+
+/* swatches */
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px}
+.sw{border:1px solid var(--border);border-radius:var(--radius-md);overflow:hidden;background:var(--bg-surface);box-shadow:var(--shadow-1)}
+.sw .chip{height:56px}
+.sw .meta{padding:7px 9px}
+.sw .meta .nm{font-size:11px;color:var(--text-secondary)}
+.sw .meta .hx{font-size:11px;font-family:ui-monospace,monospace;color:var(--text-tertiary)}
+.semrow{display:flex;gap:10px;flex-wrap:wrap}
+.sem{display:flex;align-items:center;gap:9px;padding:9px 13px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);font-size:12px;min-width:150px;box-shadow:var(--shadow-1)}
+.sem .dot{width:26px;height:26px;border-radius:var(--radius-sm)}
+.sem .t b{display:block;font-weight:600}
+.sem .t span{color:var(--text-tertiary);font-family:ui-monospace,monospace;font-size:11px}
+
+/* lists */
+ul.clean{list-style:none;padding:0;margin:0}
+ul.clean li{position:relative;padding:8px 0 8px 26px;border-bottom:1px solid var(--border-subtle);color:var(--text-secondary)}
+ul.clean li:last-child{border-bottom:none}
+ul.clean li::before{content:"";position:absolute;left:6px;top:16px;width:6px;height:6px;border-radius:50%;background:var(--brand-400)}
+ul.clean li b{color:var(--text-primary);font-weight:600}
+
+/* do / dont */
+.law{border-radius:var(--radius-md);border:1px solid var(--border);overflow:hidden;background:var(--bg-surface);box-shadow:var(--shadow-1)}
+.law{background:var(--bg-surface)}
+.law .h{padding:13px 18px;font-weight:640;font-size:14px;display:flex;align-items:center;gap:9px}
+.law.yes .h{background:var(--success-50);color:var(--success-500)}
+.law.no .h{background:var(--danger-50);color:var(--danger-500)}
+.law ul{list:none;margin:0;padding:8px 18px 14px}
+.law li{padding:7px 0 7px 20px;position:relative;font-size:13px;color:var(--text-secondary);border-bottom:1px solid var(--border-subtle)}
+.law li:last-child{border:none}
+.law li::before{position:absolute;left:0;font-weight:700}
+.law.yes li::before{content:"✓";color:var(--success-500)}
+.law.no li::before{content:"✕";color:var(--danger-500)}
+.law li b{color:var(--text-primary)}
+
+/* state demo */
+.states{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.demo-btn{padding:9px 18px;border-radius:var(--radius-sm);font-size:13px;font-family:var(--font);border:1px solid var(--brand-500);background:var(--brand-500);color:var(--text-on-brand);cursor:pointer;transition:all var(--dur-1) var(--ease)}
+.demo-btn:hover{background:var(--brand-600);border-color:var(--brand-600)}
+.demo-btn:active{transform:scale(.98)}
+.demo-btn.ghost{background:transparent;color:var(--brand-500)}
+.demo-btn:disabled{opacity:.45;cursor:not-allowed}
+.demo-btn.err{border-color:var(--danger-500);background:var(--danger-50);color:var(--danger-500)}
+
+.note{border-left:3px solid var(--brand-500);background:var(--bg-surface-2);padding:14px 18px;border-radius:0 var(--radius-sm) var(--radius-sm) 0;margin:16px 0;font-size:13px;color:var(--text-secondary)}
+.note b{color:var(--text-primary)}
+footer{padding:36px 0 60px;color:var(--text-tertiary);font-size:12px;border-top:1px solid var(--border-subtle);text-align:center}
+.kbd{display:inline-block;min-width:20px;text-align:center;padding:2px 7px;border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:5px;background:var(--bg-surface);font-family:ui-monospace,monospace;font-size:11px;color:var(--text-secondary)}
+.kbd{background:var(--bg-surface)}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><span class="mark">◇</span><span>零信任应用门户 <small>· UI/UX 设计规范 v1.0</small></span></div>
+    <nav class="topnav">
+      <a href="#color">配色</a>
+      <a href="#visual">视觉规范</a>
+      <a href="#motion">动效</a>
+      <a href="#interaction">交互</a>
+      <a href="#vue">Vue 开发</a>
+    </nav>
+    <button class="btn" id="themeBtn" title="切换深浅主题">◐ 主题</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="hero">
+    <h1>现代 · 简约 · 高级</h1>
+    <p>面向 Windows 桌面端（Tauri / Electron / NW.js）的界面设计系统。遵循 Fluent Design 的层次、材质与动效理念，克制而精致，兼顾性能与无障碍。本页自身即为该规范的实时示范——跟随系统深浅色切换。</p>
+    <div class="badges">
+      <span class="badge"><b>圆角</b> 6–8px 统一</span>
+      <span class="badge"><b>动效</b> 180–280ms</span>
+      <span class="badge"><b>主色</b> 低饱和靛蓝</span>
+      <span class="badge"><b>主题</b> 跟随系统深/浅</span>
+      <span class="badge"><b>目标</b> 稳定 60fps</span>
+    </div>
+  </div>
+
+  <!-- ============ 配色 ============ -->
+  <section id="color">
+    <div class="sec-head"><span class="num">01</span><h2>配色方案 · Aurora Slate</h2></div>
+    <p class="sec-desc">主色选用低饱和靛蓝，沉稳克制、契合安全产品气质；青碧作少量点缀引导关键操作。中性色细腻分级，深色模式采用深灰（<code>#1b2029</code>）而非纯黑，降低长时间注视的视觉疲劳。</p>
+
+    <h3>品牌主色阶（Primary · Indigo）</h3>
+    <div class="card">
+      <div class="swatches">
+        <div class="sw"><div class="chip" style="background:#eef2fb"></div><div class="meta"><div class="nm">50</div><div class="hx">#EEF2FB</div></div></div>
+        <div class="sw"><div class="chip" style="background:#b9c9ee"></div><div class="meta"><div class="nm">200</div><div class="hx">#B9C9EE</div></div></div>
+        <div class="sw"><div class="chip" style="background:#6483d0"></div><div class="meta"><div class="nm">400</div><div class="hx">#6483D0</div></div></div>
+        <div class="sw"><div class="chip" style="background:#4062b8"></div><div class="meta"><div class="nm">500 · 主</div><div class="hx">#4062B8</div></div></div>
+        <div class="sw"><div class="chip" style="background:#34509c"></div><div class="meta"><div class="nm">600 · hover</div><div class="hx">#34509C</div></div></div>
+        <div class="sw"><div class="chip" style="background:#2a407c"></div><div class="meta"><div class="nm">700 · active</div><div class="hx">#2A407C</div></div></div>
+      </div>
+      <div class="note">深色模式下主色提亮至 <b>#8AA5E8</b>（brand-500），以保证在深灰底色上的对比度 ≥ 4.5:1，符合 WCAG AA。</div>
+    </div>
+
+    <h3>语义色（Semantic）</h3>
+    <div class="semrow">
+      <div class="sem"><span class="dot" style="background:#2f855a"></span><span class="t"><b>成功 Success</b><span>#2F855A</span></span></div>
+      <div class="sem"><span class="dot" style="background:#b7791f"></span><span class="t"><b>警告 Warning</b><span>#B7791F</span></span></div>
+      <div class="sem"><span class="dot" style="background:#c0392b"></span><span class="t"><b>危险 Danger</b><span>#C0392B</span></span></div>
+      <div class="sem"><span class="dot" style="background:#2b6cb0"></span><span class="t"><b>信息 Info</b><span>#2B6CB0</span></span></div>
+      <div class="sem"><span class="dot" style="background:#2f8f83"></span><span class="t"><b>点缀 Accent</b><span>#2F8F83</span></span></div>
+    </div>
+
+    <h3>中性层级（Neutral · 浅 / 深对照）</h3>
+    <div class="card">
+      <table>
+        <thead><tr><th>用途</th><th>浅色 Token</th><th>浅色值</th><th>深色值</th></tr></thead>
+        <tbody>
+          <tr><td>应用底色</td><td><code>--bg-app</code></td><td>#F3F5F9</td><td>#1B2029</td></tr>
+          <tr><td>卡片 / 面板</td><td><code>--bg-surface</code></td><td>#FFFFFF</td><td>#242A35</td></tr>
+          <tr><td>次级表面</td><td><code>--bg-surface-2</code></td><td>#F7F9FC</td><td>#2B323E</td></tr>
+          <tr><td>悬浮 / 激活</td><td><code>--bg-hover / active</code></td><td>#F2F5FA / #E9EEF7</td><td>#313A47 / #3A4554</td></tr>
+          <tr><td>分割线</td><td><code>--border</code></td><td>#E2E7F0</td><td>#39424F</td></tr>
+          <tr><td>主文字</td><td><code>--text-primary</code></td><td>#1B2434</td><td>#EEF2F8</td></tr>
+          <tr><td>次文字</td><td><code>--text-secondary</code></td><td>#5A6577</td><td>#AAB4C3</td></tr>
+          <tr><td>辅助文字</td><td><code>--text-tertiary</code></td><td>#8A94A6</td><td>#7F8A9A</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ============ 视觉规范 ============ -->
+  <section id="visual">
+    <div class="sec-head"><span class="num">02</span><h2>现代 UI 视觉规范表</h2></div>
+    <p class="sec-desc">所有取值集中为 CSS 设计令牌，禁止在组件内散落硬编码色值与尺寸。修改令牌即可全局换肤。</p>
+    <div class="card">
+      <table>
+        <thead><tr><th style="width:110px">维度</th><th style="width:150px">Token</th><th>规范值</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td><b>圆角</b></td><td><code>--radius-sm</code></td><td>6px</td><td>按钮、输入框、标签、菜单项</td></tr>
+          <tr><td></td><td><code>--radius-md</code></td><td>8px</td><td>卡片、弹窗、面板、下拉层</td></tr>
+          <tr><td></td><td><code>--radius-pill</code></td><td>999px</td><td>状态徽标、头像</td></tr>
+          <tr><td><b>阴影</b></td><td><code>--shadow-1</code></td><td>y1–2 / 透明度 3–4%</td><td>静态卡片，仅用于区分层级</td></tr>
+          <tr><td></td><td><code>--shadow-2</code></td><td>y2–6 / 透明度 4–5%</td><td>悬浮态、下拉菜单</td></tr>
+          <tr><td></td><td><code>--shadow-3</code></td><td>y6–16 / 透明度 6%</td><td>弹窗、浮层；禁止浓重黑影</td></tr>
+          <tr><td><b>间距</b></td><td><code>--sp-1…10</code></td><td>4 / 8 / 12 / 16 / 20 / 24 / 32 / 40</td><td>8px 基准栅格，留白充足</td></tr>
+          <tr><td><b>字体</b></td><td><code>--font-sans</code></td><td>Segoe UI / 微软雅黑</td><td>系统原生字体，高 DPI 清晰</td></tr>
+          <tr><td><b>字号</b></td><td>大标题 / 小标题 / 正文 / 辅助</td><td>32 / 22 / 14 / 12 px</td><td>字重 680 / 660 / 400 / 400</td></tr>
+          <tr><td><b>层级</b></td><td>底色→卡片→浮层</td><td>由背景色明度递进 + 阴影</td><td>层级靠色彩与阴影，不靠边框堆砌</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>控件状态（Default / Hover / Focus / Active / Disabled / Error）</h3>
+    <div class="card">
+      <div class="states">
+        <button class="demo-btn">默认</button>
+        <button class="demo-btn">悬浮</button>
+        <button class="demo-btn">点击</button>
+        <button class="demo-btn ghost">次级</button>
+        <button class="demo-btn" disabled>禁用</button>
+        <button class="demo-btn err">错误</button>
+      </div>
+      <div class="note">状态差异只用 <b>背景色 + 边框色 + 极轻微 transform</b> 表达，过渡 180ms。聚焦态使用 2px 主色描边 + 3px 柔和光环，且仅键盘触发（<code>:focus-visible</code>），鼠标点击不出现焦点环。</div>
+    </div>
+  </section>
+
+  <!-- ============ 动效 ============ -->
+  <section id="motion">
+    <div class="sec-head"><span class="num">03</span><h2>动效白名单 / 黑名单</h2></div>
+    <p class="sec-desc">动画"润物细无声"：只动 <code>transform</code> 与 <code>opacity</code>，GPU 加速、不触发重排重绘。时长 180–280ms，缓动采用 Windows 现代曲线 <code>cubic-bezier(.2,0,0,1)</code>。</p>
+    <div class="grid2">
+      <div class="law yes">
+        <div class="h">✓ 白名单 · 允许</div>
+        <ul>
+          <li><b>弹层淡入 + 轻微上移</b>（8–10px），进出对称</li>
+          <li><b>面板 / 侧栏展开收起</b>，宽度或位移过渡</li>
+          <li><b>Tab / 分段切换</b>，指示条滑动</li>
+          <li><b>列表项错峰入场</b>，≤ 240ms 总延迟</li>
+          <li><b>骨架屏 shimmer</b>，加载态占位防跳动</li>
+          <li><b>卡片 hover</b> 上浮 2–4px + 阴影加深</li>
+          <li><b>页面路由转场</b>，淡入淡出 + 微位移</li>
+        </ul>
+      </div>
+      <div class="law no">
+        <div class="h">✕ 黑名单 · 禁止</div>
+        <ul>
+          <li><b>持续旋转 / 呼吸闪烁</b>的装饰动画</li>
+          <li><b>大面积抖动 / 弹跳</b>等夸张特效</li>
+          <li><b>改变 width/height/top/left</b> 引发重排</li>
+          <li><b>超过 300ms</b> 的拖沓过渡</li>
+          <li><b>多层渐变 + 立体投影</b>的老式按钮</li>
+          <li><b>逐帧 GIF / 粒子</b>等高开销素材</li>
+          <li>动效时长 <b>无差别套用</b>，不分场景</li>
+        </ul>
+      </div>
+    </div>
+    <div class="note"><b>全局动效开关：</b>默认跟随 Windows「显示动画效果」系统设置（<code>prefers-reduced-motion</code>）。用户可在顶栏「◐ 主题」菜单中手动设为 开 / 关 / 跟随系统。关闭时通过 <code>.reduce-motion</code> 类将所有动画与过渡压至 0.001ms，覆盖全部组件。</div>
+  </section>
+
+  <!-- ============ 交互 ============ -->
+  <section id="interaction">
+    <div class="sec-head"><span class="num">04</span><h2>人性化交互细则</h2></div>
+    <div class="grid2">
+      <div class="card">
+        <h3 style="margin-top:0">操作链路</h3>
+        <ul class="clean">
+          <li>高频功能（应用入口、退出、主题）置于顶栏，<b>一次点击可达</b></li>
+          <li>危险操作（删除账号、重置密码）<b>二次确认</b>，文案说明后果</li>
+          <li>确认弹窗默认聚焦「取消」，支持 <span class="kbd">Enter</span> 确认 / <span class="kbd">Esc</span> 取消</li>
+          <li>表单错误<b>就近展示</b>在字段下方，不用阻断式弹窗</li>
+          <li>列表页支持<b>右键菜单</b>：编辑 / 删除 / 复制等快捷项</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">键盘与无障碍</h3>
+        <ul class="clean">
+          <li>所有可交互元素可用 <span class="kbd">Tab</span> 导航，聚焦清晰可见</li>
+          <li>侧栏折叠 <span class="kbd">Alt</span>+<span class="kbd">B</span>；登录 <span class="kbd">Enter</span> 提交</li>
+          <li>弹窗支持 <span class="kbd">Esc</span> 关闭，焦点打开时移入、关闭后归还</li>
+          <li>图标按钮均有 <code>aria-label</code>，语义化标签与角色</li>
+          <li>尊重系统高对比度模式（<code>forced-colors</code>）保留可见焦点</li>
+        </ul>
+      </div>
+    </div>
+    <div class="note"><b>遮罩与弹窗：</b>遮罩为半透明 <code>rgba(18,24,38,.38)</code> 并叠加 2px 模糊，柔和而不刺眼；弹窗圆角 8px、低透明分层阴影，进出各 220–280ms。</div>
+  </section>
+
+  <!-- ============ Vue ============ -->
+  <section id="vue">
+    <div class="sec-head"><span class="num">05</span><h2>Vue 开发注意事项</h2></div>
+    <p class="sec-desc">不绑定具体打包器，以下约定在 Tauri / Electron / NW.js 中均成立；末尾附各方案的差异化性能建议。</p>
+
+    <div class="card">
+      <h3 style="margin-top:0">响应式与渲染</h3>
+      <ul class="clean">
+        <li>仅对<b>真正驱动视图</b>的状态用 <code>ref/reactive</code>；常量与一次性计算不需响应式</li>
+        <li>派生值用 <code>computed</code> 缓存，避免模板内重复计算；多个 watch 合并、必要时 <code>flush:'post'</code></li>
+        <li>大列表（日志、账号）采用<b>虚拟滚动</b>，只渲染可视区 DOM；配合固定行高</li>
+        <li>组件用 <code>&lt;KeepAlive&gt;</code> 复用开销大的视图，离开时 <code>onUnmounted</code> 清除定时器 / 事件监听 / 订阅</li>
+        <li>路由与重型组件<b>按需加载</b>（动态 import），减少首屏体积</li>
+      </ul>
+      <h3>样式与资源</h3>
+      <ul class="clean">
+        <li>使用 <code>&lt;style scoped&gt;</code> 或 CSS Modules 做样式隔离，全局令牌单独放 <code>theme.css</code></li>
+        <li>现代 CSS：自定义属性、<code>color-mix</code>、Grid/Flex；避免深层选择器与 <code>!important</code> 滥用</li>
+        <li>图片<b>懒加载</b>（<code>loading="lazy"</code>）、按 DPI 提供 2x 资源，避免大图阻塞</li>
+        <li>动画走 <code>transform/opacity</code> + <code>will-change</code>，动画结束移除该声明</li>
+      </ul>
+    </div>
+
+    <h3>打包框架差异化优化备注</h3>
+    <div class="grid3">
+      <div class="card">
+        <h3 style="margin-top:0;color:var(--brand-500)">Tauri</h3>
+        <p style="color:var(--text-secondary);margin:0">WebView 内核因系统而异（Windows 为 WebView2/Chromium）。优先验证 CSS 新特性兼容；<code>tauri.conf</code> 中限制 CSP、关闭远程资源；体积最小、内存最低。</p>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;color:var(--brand-500)">Electron</h3>
+        <p style="color:var(--text-secondary);margin:0">Chromium 内核统一，兼容性最佳。注意关闭 <code>nodeIntegration</code>、启用 <code>contextIsolation</code>；用 <code>webContents</code> 复用与懒加载窗口降低内存。</p>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;color:var(--brand-500)">NW.js</h3>
+        <p style="color:var(--text-secondary);margin:0">对老系统兼容好，但内核较旧需降级部分 CSS；注意 Node 与 DOM 上下文隔离，控制常驻进程与启动参数优化冷启动。</p>
+      </div>
+    </div>
+    <div class="note"><b>性能目标：</b>常规交互稳定 60fps，在普通办公电脑（集显 / 8GB）上操作顺滑。上线前用各框架自带 Performance 面板录制交互轨迹，排查长任务与强制同步布局。</div>
+  </section>
+
+  <footer>
+    零信任应用门户 · UI/UX 设计规范 v1.0 &nbsp;|&nbsp; Fluent-inspired · 现代极简 · 无障碍 &nbsp;|&nbsp; 本页随系统主题自动切换深浅色
+  </footer>
+</div>
+
+<script>
+  var btn=document.getElementById('themeBtn');
+  btn.addEventListener('click',function(){
+    var r=document.documentElement,dark=r.classList.toggle('dark');
+    r.style.colorScheme=dark?'dark':'light';
+    localStorage.setItem('ds.theme',dark?'dark':'light');
+  });
+</script>
+</body>
+</html>

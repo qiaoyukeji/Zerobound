@@ -1,0 +1,105 @@
+/* ============================================================
+   御枢 AegisGate · TDesign 设计令牌桥接层
+   ------------------------------------------------------------
+   目的：让 TDesign 组件与既有 Fluent 主题（theme.css）视觉统一。
+   策略：把 TDesign 的 --td-* 变量映射到主题令牌（--brand-* / --bg-* 等），
+        因此切换浅色/深色时，TDesign 组件会随主题自动变色，无需重复维护两套色板。
+   ============================================================ */
+
+:root {
+  /* 品牌主色 / 交互态 */
+  --td-brand-color:              var(--brand-500);
+  --td-brand-color-hover:        var(--brand-400);
+  --td-brand-color-focus:        var(--brand-500);
+  --td-brand-color-active:       var(--brand-600);
+  --td-brand-color-disabled:     var(--brand-200);
+  --td-brand-color-light:        var(--brand-50);
+  --td-brand-color-light-hover:  var(--brand-100);
+
+  /* 功能色 */
+  --td-success-color:  var(--success-500);
+  --td-warning-color:  var(--warn-500);
+  --td-error-color:    var(--danger-500);
+  --td-info-color:     var(--info-500);
+
+  /* 文本 */
+  --td-text-color-primary:    var(--text-primary);
+  --td-text-color-secondary:  var(--text-secondary);
+  --td-text-color-placeholder:var(--text-tertiary);
+  --td-text-color-disabled:   var(--text-disabled);
+  --td-text-color-anti:       #ffffff;
+
+  /* 背景 / 表面 */
+  --td-bg-color-page:         var(--bg-app);
+  --td-bg-color-container:    var(--bg-surface);
+  --td-bg-color-container-hover:   var(--bg-hover);
+  --td-bg-color-container-active:  var(--bg-active);
+  --td-bg-color-component:    var(--bg-surface-2);
+  --td-bg-color-component-hover: var(--bg-hover);
+  --td-bg-color-secondarycontainer: var(--bg-surface-2);
+  --td-bg-color-overlay:      var(--bg-elevated);
+
+  /* 边框 / 分割线 */
+  --td-border-level-1-color:  var(--border);
+  --td-border-level-2-color:  var(--border-strong);
+  --td-component-stroke:      var(--border);
+  --td-divider-color:         var(--border-subtle);
+
+  /* 圆角 / 阴影 / 字体 */
+  --td-radius-small:   var(--radius-sm);
+  --td-radius-default: var(--radius-sm);
+  --td-radius-medium:  var(--radius-md);
+  --td-radius-large:   var(--radius-md);
+  --td-radius-round:   var(--radius-pill);
+  --td-shadow-1:       var(--shadow-1);
+  --td-shadow-2:       var(--shadow-2);
+  --td-shadow-3:       var(--shadow-3);
+  --td-font-family:    var(--font-sans);
+  --td-font-size-body-medium: 14px;
+
+  /* 遮罩：与 Element Plus 遮罩保持一致 */
+  --td-mask-active: rgba(18, 24, 38, .38);
+}
+
+/* TDesign 按钮/输入框与 Fluent 圆角观感对齐 */
+.t-button,
+.t-input__wrap,
+.t-select,
+.t-tag {
+  border-radius: var(--radius-sm) !important;
+}
+
+/* TDesign 表单项标签：与既有表单保持字重 */
+.t-form__label {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* TDesign 输入框聚焦环与 Fluent 一致 */
+.t-input__wrap.t-is-focused {
+  box-shadow: 0 0 0 1px var(--brand-500) inset, var(--shadow-focus);
+}
+
+/* 键盘可达性：统一焦点环 */
+.t-button:focus-visible,
+.t-input__wrap:focus-within,
+.t-checkbox:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 2px;
+}
+
+/* ==================== 登录页 TDesign 表单适配 ==================== */
+/* 与 theme.css 中 Element Plus 版登录样式等价，保证改造后视觉不回退 */
+.login-card .t-form__item { margin-bottom: 20px; }
+.login-card .t-form__label { font-weight: 600; color: var(--text-secondary); padding-bottom: 6px; }
+.login-card .t-input__wrap { border-radius: var(--radius-sm); }
+.login-card .t-button--theme-primary {
+  height: 42px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  border-radius: var(--radius-sm);
+}
+.captcha-row .t-input { flex: 1; min-width: 0; }
+.otp-input :deep(.t-input__input),
+.otp-input .t-input__input { letter-spacing: 6px; font-size: 20px; text-align: center; }
+

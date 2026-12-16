@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>功能完善度对照报告 · Web 型零信任应用门户</title>
+<style>
+:root{
+  --bg:#f4f6fa;--surface:#fff;--surface-2:#f8fafc;--border:#e4e8f0;--border-strong:#d4dae6;
+  --text:#1b2430;--text-2:#5a6678;--text-3:#8b95a6;
+  --brand:#4062b8;--brand-soft:#eef2fc;
+  --ok:#1f9d6b;--ok-bg:#e6f6ef;--warn:#b7791f;--warn-bg:#fdf3e0;--no:#d14343;--no-bg:#fdecec;--later:#6b7280;--later-bg:#eef0f4;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 4px 16px rgba(16,24,40,.05);
+  --r:10px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#161b22;--surface:#1e242d;--surface-2:#242b35;--border:#313a46;--border-strong:#3d4856;
+    --text:#e8edf4;--text-2:#aab4c2;--text-3:#7d8899;
+    --brand:#8aa5e8;--brand-soft:#242f4a;
+    --ok:#4fd1a0;--ok-bg:#183a30;--warn:#e5b567;--warn-bg:#3a2f1c;--no:#f07777;--no-bg:#3d2424;--later:#9aa3b0;--later-bg:#2a313b;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 20px rgba(0,0,0,.25);
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1080px;margin:0 auto;padding:40px 24px 72px}
+h1{font-size:26px;font-weight:650;margin:0 0 6px;letter-spacing:-.3px}
+.sub{color:var(--text-2);margin:0 0 28px;font-size:14px}
+h2{font-size:18px;font-weight:620;margin:36px 0 14px;display:flex;align-items:center;gap:10px}
+h2::before{content:"";width:4px;height:18px;background:var(--brand);border-radius:3px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow)}
+.banner{padding:22px 24px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);box-shadow:var(--shadow);margin-bottom:8px}
+.banner-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.verdict{font-size:15px;font-weight:600;color:var(--brand)}
+.verdict small{display:block;font-weight:400;color:var(--text-2);font-size:13px;margin-top:4px}
+.ring{display:flex;align-items:center;gap:14px}
+.ring .num{font-size:34px;font-weight:700;letter-spacing:-1px;color:var(--brand)}
+.ring .lbl{font-size:12px;color:var(--text-2);line-height:1.3}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0 4px}
+.stat{padding:16px 18px;text-align:center}
+.stat .v{font-size:26px;font-weight:700;line-height:1.1}
+.stat .k{font-size:12px;color:var(--text-2);margin-top:4px}
+.stat.ok .v{color:var(--ok)}.stat.warn .v{color:var(--warn)}.stat.no .v{color:var(--no)}.stat.later .v{color:var(--later)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+.tbl-wrap{border:1px solid var(--border);border-radius:var(--r);overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:top}
+th{background:var(--surface-2);color:var(--text-2);font-weight:600;font-size:12px;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td:first-child{white-space:nowrap;font-weight:500}
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
+.b-ok{color:var(--ok);background:var(--ok-bg)}.b-warn{color:var(--warn);background:var(--warn-bg)}
+.b-no{color:var(--no);background:var(--no-bg)}.b-later{color:var(--later);background:var(--later-bg)}
+.note{color:var(--text-2);font-size:12px}
+.gaps{display:grid;gap:12px}
+.gap{padding:16px 18px;border-left:3px solid var(--border-strong)}
+.gap.p0{border-left-color:var(--no)}.gap.p1{border-left-color:var(--warn)}.gap.p2{border-left-color:var(--brand)}
+.gap .tag{font-size:11px;font-weight:700;letter-spacing:.5px;padding:2px 8px;border-radius:5px;margin-right:8px}
+.gap.p0 .tag{color:var(--no);background:var(--no-bg)}.gap.p1 .tag{color:var(--warn);background:var(--warn-bg)}.gap.p2 .tag{color:var(--brand);background:var(--brand-soft)}
+.gap .t{font-weight:600}
+.gap .d{color:var(--text-2);font-size:13px;margin-top:4px}
+.gap .ref{font-size:11px;color:var(--text-3);margin-top:4px;font-family:ui-monospace,Consolas,monospace}
+ul.clean{margin:0;padding-left:18px}ul.clean li{margin:5px 0}
+.foot{margin-top:36px;padding-top:18px;border-top:1px solid var(--border);color:var(--text-3);font-size:12px}
+@media(prefers-color-scheme:light){.card,.banner,.tbl-wrap{background:var(--surface)}}
+@media(max-width:720px){.stats{grid-template-columns:repeat(2,1fr)}th,td{padding:9px 10px;font-size:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>功能完善度对照报告</h1>
+  <p class="sub">对照《Web 型零信任应用门户（轻量 WebVPN）产品需求文档》逐条核验当前实现 · 生成于 2026-12-16</p>
+
+  <div class="banner">
+    <div class="banner-top">
+      <div class="verdict">
+        一期核心功能基本完整，可支撑内网试点；存在 3 项安全/配置类硬性缺口与若干部分实现项。
+        <small>登录鉴权、权限模型、反向代理网关、日志审计、管理后台骨架均已达成；主要短板集中在 HTTPS 强制、代理配置深度与部分策略细节。</small>
+      </div>
+      <div class="ring">
+        <div class="num">~85%</div>
+        <div class="lbl">一期需求<br>覆盖度（估）</div>
+      </div>
+    </div>
+    <div class="stats">
+      <div class="stat card ok"><div class="v">31</div><div class="k">✅ 完整实现</div></div>
+      <div class="stat card warn"><div class="v">10</div><div class="k">⚠️ 部分实现</div></div>
+      <div class="stat card no"><div class="v">3</div><div class="k">❌ 一期缺口</div></div>
+      <div class="stat card later"><div class="v">5</div><div class="k">⏸ 二期功能（未排期）</div></div>
+    </div>
+  </div>
+
+  <h2>优先补齐清单</h2>
+  <div class="gaps">
+    <div class="gap card p0">
+      <div><span class="tag">P0 安全</span><span class="t">对外强制 HTTPS，禁止 HTTP 明文暴露</span></div>
+      <div class="d">当前仅在配置了证书时启用 HTTPS，未做 HTTP→HTTPS 跳转，也未禁用明文监听；默认以 HTTP 直接对外。网信场景下属硬性要求。</div>
+      <div class="ref">PRD 3.1 / 4.5 · server/src/index.js</div>
+    </div>
+    <div class="gap card p0">
+      <div><span class="tag">P0 配置</span><span class="t">平台域名与 HTTPS 证书后台可视化配置</span></div>
+      <div class="d">HTTPS 目前只能靠启动前设置环境变量 HTTPS_CERT / HTTPS_KEY 并重启，后台无配置入口；平台域名也仅有站点名称，无独立域名项。</div>
+      <div class="ref">PRD 2.2-5 · server/src/config.js、web/src/views/admin/Settings.vue</div>
+    </div>
+    <div class="gap card p1">
+      <div><span class="tag">P1 代理</span><span class="t">Header 转发规则 + 内层代理场景</span></div>
+      <div class="d">代理目前只硬编码注入 X-Forwarded-For / X-Forwarded-Proto，缺少管理员可自定义的 Header 增删改规则；也不支持上游代理（内层代理）链路。</div>
+      <div class="ref">PRD 2.2-3 / 4.3 · server/src/proxy.js</div>
+    </div>
+    <div class="gap card p1">
+      <div><span class="tag">P1 策略</span><span class="t">密码复杂度策略</span></div>
+      <div class="d">系统设置仅有"密码最小长度"，未实现大小写/数字/特殊字符的复杂度组合校验；相关接口只校验长度。</div>
+      <div class="ref">PRD 2.2-5 · server/src/api.js（/my/password、/admin/users）</div>
+    </div>
+    <div class="gap card p1">
+      <div><span class="tag">P1 展示</span><span class="t">应用自定义图标未真正落地</span></div>
+      <div class="d">数据库与 API 预留了 icon 字段，但管理后台"图标/描述"实际只填了描述，员工橱窗卡片图标为写死的 Monitor 图标，无法展示各应用自定义图标。</div>
+      <div class="ref">PRD 2.1-2 / 2.2-3 · web/src/views/Portal.vue、admin/Apps.vue</div>
+    </div>
+    <div class="gap card p2">
+      <div><span class="tag">P2 运维</span><span class="t">服务重启与日志分级输出</span></div>
+      <div class="d">有带前缀的控制台日志（[start]/[error]/[proxy]），但无级别控制、无文件日志；后台也没有"重启服务"操作。</div>
+      <div class="ref">PRD 3.3 · server/src/index.js</div>
+    </div>
+    <div class="gap card p2">
+      <div><span class="tag">P2 安全</span><span class="t">代理层 XSS / 路径穿越清洗不完整</span></div>
+      <div class="d">错误页做了 HTML 转义、路径做了规范化，但对转发到内网的请求缺少系统性的输入清洗规则（如 ../ 穿越、恶意 Header 过滤）。</div>
+      <div class="ref">PRD 3.1 · server/src/proxy.js、util.js</div>
+    </div>
+    <div class="gap card p2">
+      <div><span class="tag">P2 体验</span><span class="t">终端兼容深度</span></div>
+      <div class="d">员工门户与登录页有响应式适配（≤720px），基本满足手机访问；管理后台为桌面 Element Plus 布局，移动端仅可用不友好。批量导入为文本粘贴而非文件上传。</div>
+      <div class="ref">PRD 2.1-5 / 2.2-1 · web/src/theme.css、admin/Users.vue</div>
+    </div>
+  </div>
+
+  <h2>逐条对照 · 功能性需求</h2>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>PRD 条目</th><th>状态</th><th>实现说明</th></tr></thead>
+      <tbody>
+        <tr><td>2.1-1 账号密码 + 图形验证码登录</td><td><span class="badge b-ok">已实现</span></td><td class="note">svg-captcha、失败锁定、会话持久化齐全</td></tr>
+        <tr><td>2.1-2 应用橱窗（名称/图标/描述/隐藏无权应用）</td><td><span class="badge b-warn">部分</span></td><td class="note">名称/描述/隐藏已实现；自定义图标未落地</td></tr>
+        <tr><td>2.1-3 反向代理访问 + 会话连贯</td><td><span class="badge b-ok">已实现</span></td><td class="note">Cookie 域/路径重写、HTML 绝对路径改写</td></tr>
+        <tr><td>2.1-4 个人中心（改密/登录记录/退出）</td><td><span class="badge b-ok">已实现</span></td><td class="note">Profile.vue 三项齐全</td></tr>
+        <tr><td>2.1-5 终端兼容 PC / Android / iOS</td><td><span class="badge b-warn">部分</span></td><td class="note">员工侧响应式适配，后台移动端体验一般</td></tr>
+        <tr><td>2.2-1 账号增改禁用删 + 密码重置</td><td><span class="badge b-ok">已实现</span></td><td class="note">含防误操作保护（禁止禁用/删除自己）</td></tr>
+        <tr><td>2.2-1 账号批量导入</td><td><span class="badge b-ok">已实现</span></td><td class="note">文本粘贴解析，返回成功/跳过统计</td></tr>
+        <tr><td>2.2-2 自定义角色 + 绑定应用</td><td><span class="badge b-ok">已实现</span></td><td class="note">角色-应用多对多，授权即时生效</td></tr>
+        <tr><td>2.2-2 一账号多角色</td><td><span class="badge b-ok">已实现</span></td><td class="note">账号编辑多选角色</td></tr>
+        <tr><td>2.2-3 新增应用（名称/图标/备注/后端地址）</td><td><span class="badge b-warn">部分</span></td><td class="note">图标字段未真正录入与展示</td></tr>
+        <tr><td>2.2-3 代理配置（地址/超时/Cookie/Header规则/内层代理）</td><td><span class="badge b-warn">部分</span></td><td class="note">前四项有；自定义 Header 规则与内层代理缺失</td></tr>
+        <tr><td>2.2-3 应用启停</td><td><span class="badge b-ok">已实现</span></td><td class="note">下线后所有用户不可访问</td></tr>
+        <tr><td>2.2-4 登录日志（账号/时间/IP/UA/结果）</td><td><span class="badge b-ok">已实现</span></td><td class="note">含失败原因</td></tr>
+        <tr><td>2.2-4 访问日志（账号/应用/时间/IP/状态）</td><td><span class="badge b-ok">已实现</span></td><td class="note">含方法/路径/耗时</td></tr>
+        <tr><td>2.2-4 日志查询/筛选/导出/持久化</td><td><span class="badge b-ok">已实现</span></td><td class="note">账号/结果/日期筛选 + CSV 导出 + SQLite 落盘</td></tr>
+        <tr><td>2.2-5 平台域名 + HTTPS 证书配置</td><td><span class="badge b-no">缺失</span></td><td class="note">仅环境变量支持证书，后台无配置入口</td></tr>
+        <tr><td>2.2-5 会话超时时间</td><td><span class="badge b-ok">已实现</span></td><td class="note">后台可配置</td></tr>
+        <tr><td>2.2-5 密码策略（长度 + 复杂度）</td><td><span class="badge b-warn">部分</span></td><td class="note">仅长度，复杂度未实现</td></tr>
+        <tr><td>2.2-5 验证码开关</td><td><span class="badge b-ok">已实现</span></td><td class="note">后台一键开关</td></tr>
+        <tr><td>2.2-5 管理员账号维护</td><td><span class="badge b-ok">已实现</span></td><td class="note">通过账号管理 is_admin 开关</td></tr>
+        <tr><td>2.3-1 反向代理中转</td><td><span class="badge b-ok">已实现</span></td><td class="note">http-proxy-middleware</td></tr>
+        <tr><td>2.3-2 路径改写</td><td><span class="badge b-ok">已实现</span></td><td class="note">path_prefix + pathRewrite</td></tr>
+        <tr><td>2.3-3 权限二次校验</td><td><span class="badge b-ok">已实现</span></td><td class="note">每请求 hasAppPermission，含越权 403 测试</td></tr>
+        <tr><td>2.3-4 会话隔离</td><td><span class="badge b-warn">部分</span></td><td class="note">按应用路径隔离 Cookie、移除门户会话 Cookie</td></tr>
+        <tr><td>2.3-5 错误兜底</td><td><span class="badge b-ok">已实现</span></td><td class="note">友好错误页，不暴露内网错误</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>逐条对照 · 非功能需求与安全策略</h2>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>PRD 条目</th><th>状态</th><th>实现说明</th></tr></thead>
+      <tbody>
+        <tr><td>3.1 对外强制 HTTPS / 禁止 HTTP</td><td><span class="badge b-no">缺失</span></td><td class="note">支持 HTTPS 但无强制跳转与 HTTP 禁用</td></tr>
+        <tr><td>3.1 防暴力破解锁定</td><td><span class="badge b-ok">已实现</span></td><td class="note">连续失败锁定，阈值/时长可配</td></tr>
+        <tr><td>3.1 XSS / 路径穿越清洗</td><td><span class="badge b-warn">部分</span></td><td class="note">错误页转义 + 路径规范化，缺系统性请求清洗</td></tr>
+        <tr><td>3.1 内网隔离</td><td><span class="badge b-ok">已实现</span></td><td class="note">架构与部署层面成立</td></tr>
+        <tr><td>3.2 并发在线 / 低延迟超时断开</td><td><span class="badge b-ok">已实现</span></td><td class="note">异步 IO + 代理超时 + 错误兜底</td></tr>
+        <tr><td>3.3 后台代理连通性检测</td><td><span class="badge b-ok">已实现</span></td><td class="note">应用列表"连通检测"</td></tr>
+        <tr><td>3.3 服务重启 + 日志分级输出</td><td><span class="badge b-warn">部分</span></td><td class="note">有控制台前缀日志，无分级/文件日志与重启功能</td></tr>
+        <tr><td>3.4 日志留存 ≥6 月 + 导出</td><td><span class="badge b-ok">已实现</span></td><td class="note">默认留存 180 天，可配</td></tr>
+        <tr><td>3.5 Windows/Linux 部署 + 仅映射平台端口</td><td><span class="badge b-ok">已实现</span></td><td class="note">Node 跨平台；Tauri 桌面端当前仅 Windows</td></tr>
+        <tr><td>五 最小权限 / 实时鉴权 / 账号生命周期 / 边界收缩 / 仅 Web 代理</td><td><span class="badge b-ok">已实现</span></td><td class="note">6 条安全管控策略均落地</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>二期功能（PRD 第八章 · 尚未排期属正常）</h2>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>功能</th><th>状态</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>TOTP 双因素认证</td><td><span class="badge b-later">二期</span></td><td class="note">PRD 明确列为可选扩展，未实现符合预期</td></tr>
+        <tr><td>按时段 / 源 IP 白名单访问策略</td><td><span class="badge b-later">二期</span></td><td class="note">同上</td></tr>
+        <tr><td>页面水印</td><td><span class="badge b-later">二期</span></td><td class="note">同上</td></tr>
+        <tr><td>应用单点登录（SAML / OIDC / 代填）</td><td><span class="badge b-later">二期</span></td><td class="note">同上</td></tr>
+        <tr><td>异常登录 / 高频访问告警</td><td><span class="badge b-later">二期</span></td><td class="note">同上</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>结论与建议</h2>
+  <div class="card banner">
+    <ul class="clean">
+      <li><b>可作为试点上线：</b>鉴权、最小权限、代理网关、审计日志等核心链路完整，已通过 14 项端到端测试（含越权拦截），满足接入 1～2 个内网应用试运行的要求。</li>
+      <li><b>上线前务必补 P0：</b>强制 HTTPS 与后台证书/域名配置，直接关系到"禁止 HTTP 明文暴露公网"的网信红线，建议在正式上线（里程碑 6）前完成。</li>
+      <li><b>补齐 P1 提升完整度：</b>自定义 Header 转发、内层代理、密码复杂度、应用图标，属于 PRD 明确列出但当前打折的点，建议纳入阶段 7 迭代。</li>
+      <li><b>二期按需排期：</b>双因素、水印、SSO、异常告警等为可选扩展，不影响一期验收。</li>
+    </ul>
+  </div>
+
+  <div class="foot">本报告基于源码静态核验生成，状态判定以代码实现为准；如需将缺口落成代码，可按 P0 → P1 → P2 顺序排期。</div>
+</div>
+</body>
+</html>

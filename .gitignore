@@ -1,0 +1,79 @@
+# ============================================================
+# 御枢（AegisGate）· Git 忽略规则
+# 原则：只提交「源码 + 配置 + 文档 + 品牌资源」，
+#      不提交依赖、构建产物、运行时数据与任何凭据。
+# ============================================================
+
+# ---------- Node.js 依赖 ----------
+node_modules/
+.pnpm-store/
+.npm/
+.npx/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ---------- 前端 / 通用构建产物 ----------
+dist/
+build/
+out/
+.vite/
+*.tsbuildinfo
+*.map
+
+# ---------- Tauri / Rust 构建产物 ----------
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/
+src-tauri/resources/
+
+# 安装包与可执行文件（发布时单独分发，不入库）
+*.exe
+*.msi
+*.dmg
+*.app
+*.deb
+*.rpm
+*.AppImage
+
+# ---------- 运行时数据（含账号、会话、MFA 密钥，严禁入库） ----------
+server/data/
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+logs/
+
+# ---------- 本地配置与凭据 ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+certs/
+ssl/
+tls/
+.secret/
+
+# ---------- 编辑器 / 操作系统 ----------
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- WorkBuddy 工作区内部数据 ----------
+.workbuddy/
+
+# ---------- 临时文件 ----------
+*.tmp
+*.temp
+*.bak
+*.orig

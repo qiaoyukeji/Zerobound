@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="御枢 AegisGate 图标">
+  <title>御枢 AegisGate</title>
+  <desc>盾形守护内嵌接入枢纽，象征零信任应用安全门户</desc>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b7fd4"/>
+      <stop offset="1" stop-color="#34509c"/>
+    </linearGradient>
+  </defs>
+  <!-- 盾形外轮廓：守护 / 零信任 -->
+  <path d="M64 10 L108 26 V62 C108 90 90 110 64 120 C38 110 20 90 20 62 V26 Z"
+        fill="url(#g)"/>
+  <!-- 枢纽中心：统一接入中枢 -->
+  <circle cx="64" cy="60" r="12" fill="#ffffff"/>
+  <circle cx="64" cy="60" r="5.5" fill="#2f8f83"/>
+  <!-- 三条接入链路：上 / 左下 / 右下 -->
+  <path d="M64 60 V36 M64 60 L44 78 M64 60 L84 78"
+        stroke="#ffffff" stroke-width="6" stroke-linecap="round" fill="none"/>
+  <circle cx="64" cy="34" r="6" fill="#cbe9e4"/>
+  <circle cx="42" cy="80" r="6" fill="#cbe9e4"/>
+  <circle cx="86" cy="80" r="6" fill="#cbe9e4"/>
+</svg>
