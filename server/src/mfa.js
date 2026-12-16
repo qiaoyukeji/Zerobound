@@ -69,7 +69,7 @@ function verifyCode(secret, code, { window = 1 } = {}) {
   return false;
 }
 
-function otpauthUri(secret, username, issuer = '零界 Zerobound') {
+function otpauthUri(secret, username, issuer = '零界零信任WebVPN') {
   const label = encodeURIComponent(`${issuer}:${username}`);
   const params = new URLSearchParams({ secret, issuer, algorithm: 'SHA1', digits: '6', period: '30' });
   return `otpauth://totp/${label}?${params.toString()}`;

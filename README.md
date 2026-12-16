@@ -1,16 +1,27 @@
 # 零界零信任WebVPN · 应用安全接入门户
 
-> **御**（防御、守护）· **枢**（枢纽、中枢）—— 守护内网应用接入的安全枢纽。
+> **零界零信任WebVPN**（零信任 · 访问边界）—— 以应用级零信任重建内网访问边界，让每一次访问都经过身份鉴别、权限判定与策略校验。
 >
 > 一套部署在内网、可访问公网的 **应用级零信任访问网关（WebVPN）**。员工只需一个统一入口完成身份认证与授权，即可安全访问各类内网 Web 应用；管理员通过细粒度 RBAC、访问策略、MFA、审计与告警对所有访问进行持续管控。同时提供基于 Tauri 的 Windows 桌面客户端。
 
-![零界 Zerobound](web/public/logo-full.svg)
+![零界零信任WebVPN](web/public/logo-full.svg)
+
+## 文档导航
+
+| 文档 | 用途 |
+|---|---|
+| [`README.md`](README.md) | 产品介绍、核心能力、快速开始与目录说明 |
+| [`DEPLOY.md`](DEPLOY.md) | 服务端部署、HTTPS 配置、桌面客户端打包与升级 |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | 技术栈选型、模块划分与关键实现原理 |
+| [`PROXY-SUPPORT.md`](PROXY-SUPPORT.md) | 代理能力矩阵、受限场景与增强方向 |
+| [`CHANGELOG.md`](CHANGELOG.md) | 版本变更记录 |
+| [`资料/`](资料/) | 产品需求文档、UI 设计规范、测试报告与二期功能说明 |
 
 ---
 
 ## 一、它解决什么问题
 
-传统 VPN 一旦接入，终端往往获得整个内网网段的访问能力，权限粗放、难以审计。零界把访问控制下沉到**每一个应用**：
+传统 VPN 一旦接入，终端往往获得整个内网网段的访问能力，权限粗放、难以审计。零界零信任WebVPN 把访问控制下沉到**每一个应用**：
 
 - **先认证、后授权、再连接**：每个代理请求都实时校验会话、应用授权与访问策略，而不是一次登录放行所有流量。
 - **用应用而不是网络做边界**：用户只看到被授权的应用，访问粒度到单个 Web 应用。
@@ -46,44 +57,43 @@
 
 ```
 .
-├── README.md                     # 本文件：产品介绍与快速开始
+├── README.md / CHANGELOG.md      # 产品介绍与版本变更记录
 ├── DEPLOY.md                     # 部署安装文档
 ├── ARCHITECTURE.md               # 技术栈与功能实现说明
+├── PROXY-SUPPORT.md              # 代理能力矩阵
+├── .gitignore / .gitattributes   # Git 忽略与换行约定
+├── package.json                  # 根脚本与版本定义
 ├── server/                       # 后端服务
-│   ├── src/
-│   │   ├── index.js              # 服务入口：Express / HTTP(S) / 静态资源 / 优雅关闭
-│   │   ├── api.js                # REST API 路由与业务逻辑
-│   │   ├── auth.js               # 会话、RBAC、应用授权判定
-│   │   ├── db.js                 # 数据库初始化、迁移、设置项
-│   │   ├── proxy.js              # 反向代理核心：鉴权 + 请求/响应改写
-│   │   ├── proxy-agent.js        # 内层 HTTP CONNECT 代理 Agent
-│   │   ├── util.js               # 地址规范化、密码强度、通用工具
-│   │   ├── mfa.js                # TOTP 双因素、恢复码、可信设备
-│   │   ├── policy.js             # 访问策略引擎（IP/CIDR/时段/路径）
-│   │   ├── alert.js              # 告警与通知（Webhook / SMTP）
-│   │   ├── logger.js             # 分级日志与文件日志
-│   │   ├── qrcode.js             # 零依赖二维码生成（MFA）
-│   │   ├── smtp.js               # 零依赖 SMTP 客户端
-│   │   └── config.js             # 环境变量配置
+│   ├── src/                      # 14 个模块（入口 / API / 鉴权 / 数据库 / 代理 / 策略 / 告警等）
 │   └── data/                     # SQLite 数据库（运行时生成，勿提交）
 ├── web/                          # 前端（Vue3 + Vite）
-│   ├── public/logo-*.svg         # 品牌 Logo（零界 Zerobound）
+│   ├── public/logo-*.svg         # 品牌 Logo（零界零信任WebVPN）
 │   └── src/
-│       ├── views/                # 登录、门户、个人中心、管理后台各页
+│       ├── views/                # 首页、登录、门户、个人中心、管理后台各页
 │       ├── components/           # BrandLogo / VersionInfo / HelpTip / ThemeSwitcher
-│       ├── theme.css             # Fluent 设计令牌（浅/深）
-│       ├── tdesign.css           # TDesign 令牌桥接层
-│       └── styles.css            # 布局与组件视觉
+│       ├── theme.css / tdesign.css / styles.css
+│       └── version.js            # 品牌与版本常量（全站统一名称来源）
 ├── src-tauri/                    # Tauri v2 桌面客户端
-│   ├── src/lib.rs                # Rust 启动器：拉起 Node sidecar + 创建窗口
+│   ├── src/                      # Rust 启动器：拉起 Node sidecar + 创建窗口
 │   ├── tauri.conf.json           # 打包配置（NSIS）
 │   ├── icons/                    # 应用图标（由 scripts/generate-icons.js 生成）
-│   └── resources/app/            # 打包时注入的 server + web/dist
+│   ├── resources/app/            # 打包时注入的 server + web/dist
+│   └── target/                   # 构建产物（勿提交）
 ├── scripts/
 │   ├── build-desktop.js          # 一键构建：工具链 + 资源 + Tauri 打包
+│   ├── build-portable.js         # Windows 目录绿色版
+│   ├── build-portable-exe.js     # 单文件自解压 EXE
+│   ├── sfx-launcher.rs           # Rust 零依赖自解压 stub
 │   ├── generate-icons.js         # 生成应用图标（零依赖）
 │   └── prepare-tauri-resources.js# 打包前拷贝前后端产物
-└── 资料/                         # PRD、设计规范、测试与二期功能报告
+├── 资料/
+│   ├── 产品需求文档.txt          # PRD 原文
+│   ├── UI设计规范.html           # 界面设计规范
+│   ├── Tauri桌面版构建说明.md    # 桌面端构建备忘
+│   ├── 二期功能说明.html         # 二期对标功能说明
+│   ├── 功能测试与优化报告.html   # 一轮功能测试记录
+│   └── 功能完善度对照报告.html   # 功能对照检查
+└── dist-portable/                # 绿色版产物（gitignore，不入仓库）
 ```
 
 ## 五、快速开始
@@ -122,7 +132,7 @@ npm run dev
 
 ## 七、品牌说明
 
-产品名称 **零界零信任WebVPN（Zerobound）**："零"取自零信任（Never Trust, Always Verify），"界"指网络访问边界——产品以应用级零信任重建访问边界，取代传统 VPN 一旦接入即全网打通的粗放模式；英文名 Zerobound = Zero（零信任）+ bound（边界），与中文名呼应。后缀"零信任WebVPN"直接说明产品形态，确保一眼看懂用途。Logo 为盾形内嵌接入枢纽，象征"以零信任守护内网应用接入边界"。品牌资源位于 `web/public/logo-mark.svg`、`web/public/logo-full.svg`。
+产品名称 **零界零信任WebVPN**："零"取自零信任（Never Trust, Always Verify），"界"指网络访问边界——产品以应用级零信任重建访问边界，取代传统 VPN 一旦接入即全网打通的粗放模式；后缀"零信任WebVPN"直接说明产品形态，确保一眼看懂用途。所有文档、界面、安装包与日志统一使用该完整名称，不再使用简称或英文名。Logo 为盾形内嵌接入枢纽，象征"以零信任守护内网应用接入边界"。品牌资源位于 `web/public/logo-mark.svg`、`web/public/logo-full.svg`。
 
 访问路径：浏览器打开根路径 `/` 首先看到**产品功能介绍页**，点击"登录门户"进入 `/login`；登录成功后进入 `/portal` 应用门户。桌面客户端启动后直接进入登录页。
 

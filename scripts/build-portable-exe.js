@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------
  * 产物结构：[SFX stub exe][ZIP 数据][32B marker]（marker 在文件末尾）
  *   双击 exe → stub 读取尾部 ZIP → 用系统 tar.exe 解压到
- *   %LOCALAPPDATA%\ZeroboundPortable → 启动 ztportal.exe（首次稍慢，之后秒开）。
+ *   %LOCALAPPDATA%\ZTPortalPortable → 启动 ztportal.exe（首次稍慢，之后秒开）。
  *
  * 步骤：
  *   1) 用 7zip-bin 自带的 7za.exe 压缩绿色目录为 7z? 不——用标准 ZIP（tar 可解）；

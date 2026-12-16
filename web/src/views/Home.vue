@@ -1,13 +1,13 @@
 <template>
   <!--
     产品功能介绍首页（公开可访问）
-    定位：让用户一眼看懂“零界”是什么、能做什么，然后手动点击进入登录。
+    定位：让用户一眼看懂“零界零信任WebVPN”是什么、能做什么，然后手动点击进入登录。
     访问根路径 / 时展示本页；登录后的应用门户位于 /portal。
   -->
   <div class="home-page">
     <header class="home-header">
       <div class="home-brand">
-        <BrandLogo variant="full" name="零界" />
+        <BrandLogo variant="full" />
         <span class="home-brand__tag">零信任 WebVPN 应用门户</span>
       </div>
       <div class="home-header__tools">
@@ -21,7 +21,7 @@
       <section class="hero">
         <div class="hero__content">
           <div class="hero__eyebrow">ZERO TRUST · WEBVPN · APPLICATION GATEWAY</div>
-          <h1>零界<span>零信任 WebVPN 应用门户</span></h1>
+          <h1>零界零信任WebVPN<span>应用安全接入门户</span></h1>
           <p class="hero__lead">
             把分散在内网的应用收拢到一个安全入口。每一次访问都经过身份鉴别、权限判定与策略校验，
             无需公网暴露业务系统，也不用为每个应用单独配置 VPN。
@@ -45,7 +45,7 @@
           <div class="flow-line"><span></span><span></span><span></span></div>
           <div class="node node--gate">
             <div class="gate-icon">盾</div>
-            <strong>零界安全网关</strong>
+            <strong>零界零信任WebVPN</strong>
             <small>鉴权 · 授权 · 审计</small>
           </div>
           <div class="flow-line"><span></span><span></span><span></span></div>

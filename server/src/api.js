@@ -88,7 +88,6 @@ router.get('/version', (req, res) => {
   ok(res, {
     version: APP_VERSION,
     brand: '零界零信任WebVPN',
-    brandEn: 'Zerobound',
     product: '零信任 WebVPN 应用门户',
     edition: '企业增强版',
     buildDate: '2026-12-16',

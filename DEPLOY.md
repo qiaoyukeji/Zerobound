@@ -72,16 +72,16 @@ http://<服务器IP>:8080/login
 
 额外的安全与会话策略在后台「系统设置」中配置并存入数据库，例如 `session_hours`、`max_failed`、`lock_minutes`、`password_min_len`、`force_https`、`public_origin` 等。
 
-**systemd 示例**（`/etc/systemd/system/aegisgate.service`）：
+**systemd 示例**（`/etc/systemd/system/ztportal.service`）：
 
 ```ini
 [Unit]
-Description=Zerobound Zero Trust Portal
+Description=零界零信任WebVPN 应用安全接入门户
 After=network.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/aegisgate/server
+WorkingDirectory=/opt/ztportal/server
 ExecStart=/usr/bin/node src/index.js
 Restart=on-failure
 Environment=PORT=8080
@@ -93,8 +93,8 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now aegisgate
-sudo systemctl status aegisgate
+sudo systemctl enable --now ztportal
+sudo systemctl status ztportal
 ```
 
 ---
@@ -106,8 +106,8 @@ sudo systemctl status aegisgate
 **方式 A — 环境变量（推荐，适合反代/容器）**
 
 ```bash
-export HTTPS_CERT=/etc/ssl/aegisgate.crt
-export HTTPS_KEY=/etc/ssl/aegisgate.key
+export HTTPS_CERT=/etc/ssl/ztportal.crt
+export HTTPS_KEY=/etc/ssl/ztportal.key
 npm start
 ```
 
@@ -172,7 +172,7 @@ dist-portable/零界零信任WebVPN-v2.1.0-win-x64-green.zip                    
 安装包默认仅打 NSIS（Windows 安装程序），因中文产品名在 WiX/MSI 下存在兼容问题。核心程序为 `src-tauri/target/release/ztportal.exe`。
 
 **绿色版两种形态**：
-- **单文件 EXE（推荐）**：`零界零信任WebVPN-v2.1.0-win-x64-单文件.exe`，约 40 MB。**双击即可运行**，无需解压、无需找 bat。首次双击会自解压到 `%LOCALAPPDATA%\ZeroboundPortable-<版本>`（约 120 MB，含 Node 运行时），之后再次双击秒开。自解压器由 `scripts/sfx-launcher.rs`（Rust 标准库，零依赖）编译，使用系统自带 `tar.exe` 释放内置 ZIP。
+- **单文件 EXE（推荐）**：`零界零信任WebVPN-v2.1.0-win-x64-单文件.exe`，约 40 MB。**双击即可运行**，无需解压、无需找 bat。首次双击会自解压到 `%LOCALAPPDATA%\ZTPortalPortable-<版本>`（约 120 MB，含 Node 运行时），之后再次双击秒开。自解压器由 `scripts/sfx-launcher.rs`（Rust 标准库，零依赖）编译，使用系统自带 `tar.exe` 释放内置 ZIP。
 - **目录压缩包**：`...-green.zip`，解压后可直接双击 `ztportal.exe`（或 `启动.bat`）；数据库写入当前用户 AppData 目录，不写注册表。
 
 单文件 EXE 由 `scripts/build-portable-exe.js` 生成：用 7zip-bin 的 7za 压缩绿色目录 → 拼接 `[stub][zip][marker]`。若需单独重打：`node scripts/build-portable-exe.js`。

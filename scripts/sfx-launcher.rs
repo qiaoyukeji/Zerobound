@@ -7,7 +7,7 @@
 //!     marker[16..24]= ZIP 起始偏移 (u64 LE)
 //!     marker[24..32]= 版本字符串 (ASCII, 0 结尾)，用于独立解压目录
 //!   运行时读取 marker → 提取 ZIP → 用系统 tar.exe 解压到
-//!   %LOCALAPPDATA%\ZeroboundPortable → 启动其中的 ztportal.exe。
+//!   %LOCALAPPDATA%\ZTPortalPortable → 启动其中的 ztportal.exe。
 //!   已解压过则跳过解压，二次双击秒开。
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -100,9 +100,9 @@ fn main() {
     let appdata = env::var("LOCALAPPDATA").unwrap_or_else(|_| String::from("C:\\Users\\Public"));
     // 目录名带版本号：不同版本各自独立，避免升级后误启动旧版本
     let dir_name = if version.is_empty() {
-        String::from("ZeroboundPortable")
+        String::from("ZTPortalPortable")
     } else {
-        format!("ZeroboundPortable-{}", version)
+        format!("ZTPortalPortable-{}", version)
     };
     let target = PathBuf::from(&appdata).join(dir_name);
     let main_exe = target.join("ztportal.exe");

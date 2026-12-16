@@ -2,7 +2,7 @@
   "name": "zero-trust-web-portal-server",
   "version": "2.1.0",
   "private": true,
-  "description": "零界 Zerobound 零信任 WebVPN 应用门户后端 - Express + better-sqlite3 + http-proxy-middleware",
+  "description": "零界零信任WebVPN 后端服务 - Express + better-sqlite3 + http-proxy-middleware",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",

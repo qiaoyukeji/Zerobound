@@ -29,8 +29,8 @@
     "externalBin": ["binaries/node-server"],
     "copyright": "Copyright 2026",
     "category": "Utility",
-    "shortDescription": "零界 Zerobound · 零信任 WebVPN 应用门户",
-    "longDescription": "零界 Zerobound 零信任 WebVPN 应用门户桌面客户端，提供统一登录、权限鉴权与内网应用反向代理安全接入。",
+    "shortDescription": "零界零信任WebVPN · 应用安全接入门户",
+    "longDescription": "零界零信任WebVPN 桌面客户端，提供统一登录、权限鉴权与内网应用反向代理安全接入。",
     "windows": {
       "certificateThumbprint": null,
       "digestAlgorithm": "sha256",

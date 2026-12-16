@@ -356,7 +356,7 @@ function setSetting(key, value) {
 // 幂等品牌迁移：历史默认站点名升级为当前品牌「零界零信任WebVPN」；
 // 用户自定义过的名称保持不变。
 try {
-  const legacyNames = ['零信任应用门户', '御枢', '御枢零信任WebVPN', '零界'];
+  const legacyNames = ['零信任应用门户', '御枢', '御枢零信任WebVPN', '零界', '零界 Zerobound', '零界Zerobound', 'Zerobound'];
   if (legacyNames.includes(getSetting('site_name'))) setSetting('site_name', '零界零信任WebVPN');
 } catch { /* 迁移失败不影响启动 */ }
 

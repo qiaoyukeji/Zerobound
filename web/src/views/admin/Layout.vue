@@ -3,7 +3,7 @@
     <el-aside :width="collapsed ? '64px' : '208px'" class="admin-sidebar">
       <div class="logo">
         <BrandLogo variant="mark" />
-        <span v-if="!collapsed">零界</span>
+        <span v-if="!collapsed" class="logo-name">零界零信任WebVPN</span>
         <VersionInfo v-if="!collapsed" variant="badge" />
       </div>
       <el-menu :default-active="route.path" router :collapse="collapsed" :collapse-transition="true">
@@ -92,6 +92,8 @@ async function logout() {
 </script>
 
 <style scoped>
+/* 侧栏品牌名使用完整产品名，窄栏下缩小字号并允许折行，避免挤压版本徽标 */
+.logo-name { flex: 1; min-width: 0; font-size: 12px; font-weight: 700; line-height: 1.2; color: var(--text-primary); }
 .admin-sidebar { display: flex; flex-direction: column; }
 .admin-sidebar .el-menu { flex: 1; overflow-y: auto; }
 .sidebar-footer { margin-top: auto; padding: 8px 0 4px; border-top: 1px solid var(--border-subtle, #eceff5); }
