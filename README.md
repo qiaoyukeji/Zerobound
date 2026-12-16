@@ -121,6 +121,25 @@ npm run dev
 
 产品名称 **御枢（AegisGate）**："御"取守护、防御之意（对应零信任的持续验证），"枢"指枢纽、中枢（对应统一应用入口与网关）。Logo 为盾形内嵌接入枢纽，象征"守护内网应用接入的安全中枢"。品牌资源位于 `web/public/logo-mark.svg`、`web/public/logo-full.svg`。
 
-## 八、许可证
+## 八、版本管理（Git）
+
+仓库已初始化，默认分支为 `main`，首次提交为 `e660a56`（v2.1.0 全量入库）。
+
+- **不入库内容**：由 `.gitignore` 统一排除 `node_modules/`、构建产物（`dist/`、`src-tauri/target/`、`src-tauri/binaries/`、`src-tauri/resources/`）、运行数据库 `server/data/*.db`、日志与 `.env`/证书等凭据。运行数据请勿提交，避免泄露账号哈希或 MFA 密钥。
+- **换行约定**：`.gitattributes` 统一文本为 LF（Windows 批处理文件 `.bat` 保留 CRLF），二进制资源禁用转换。
+- **分支约定**：`main` 为稳定主线；功能开发使用 `feature/xxx`，修复使用 `fix/xxx`，发布打 `vX.Y.Z` 标签。
+- **提交信息**：采用 `type: 描述` 形式，例如 `feat: 新增应用直连授权`、`fix: 修复代理路径重复`、`docs: 补充部署文档`。
+- **常用命令**：
+
+```bash
+git status                      # 查看工作区状态
+git add -A && git commit -m "feat: 描述"   # 提交变更
+git tag -a v2.1.0 -m "发布 2.1.0"          # 打发布标签
+git log --oneline --graph --decorate       # 查看提交历史
+```
+
+如需推送到远端：`git remote add origin <仓库地址>`，然后 `git push -u origin main`。
+
+## 九、许可证
 
 本项目为内部/演示用途，依赖的第三方开源组件（Express、Vue、Element Plus、TDesign、http-proxy-middleware 等）各自遵循其开源许可证。
