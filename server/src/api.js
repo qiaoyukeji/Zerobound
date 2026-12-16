@@ -18,7 +18,7 @@ const {
 const {
   generateSecret, otpauthUri, generateRecoveryCodes, saveRecoveryCodes, verifyMfa,
   isTrustedDevice, trustDevice, listTrustedDevices, removeTrustedDevice,
-  createMfaPending, getMfaPending, consumeMfaPending, verifyCode, hashCode,
+  createMfaPending, getMfaPending, consumeMfaPending, recordMfaPendingFailure, verifyCode, hashCode,
 } = require('./mfa');
 const { evaluate, validatePolicy, ipInWhitelist } = require('./policy');
 const alert = require('./alert');
@@ -62,6 +62,8 @@ function requireAuth(req, res, next) {
 }
 function requireAdmin(req, res, next) {
   if (!req.user || !req.user.is_admin) return fail(res, 403, '需要管理员权限');
+  // 被要求强制 MFA 但尚未完成绑定的管理员，需先绑定后才可操作后台
+  if (req.user.mfa_required) return fail(res, 403, '请先完成双因素认证绑定后再使用管理功能');
   next();
 }
 
@@ -91,7 +93,6 @@ router.get('/version', (req, res) => {
     product: '零信任 WebVPN 应用门户',
     edition: '企业增强版',
     buildDate: '2026-12-16',
-    server: 'Node.js ' + process.version,
   });
 });
 
@@ -170,9 +171,10 @@ router.post('/login', (req, res) => {
     const pending = createMfaPending(user, ip, ua, device, reason);
     return ok(res, { needMfa: true, mfaToken: pending, mfaReason: reason });
   }
-  // 强制 MFA 但用户未绑定 → 引导先绑定（放行到 MFA 设置，但仅建立受限会话）
+  // 强制 MFA 但用户未绑定 → 建立受限会话：仅允许访问个人中心完成 MFA 绑定，
+  // 禁止访问管理后台与内网应用（服务端强制，而非只依赖前端提示）
   if (reason && !user.totp_enabled) {
-    const token = completeLogin(user, ip, ua, device);
+    const token = completeLogin(user, ip, ua, device, { mfaRequired: true });
     setSessionCookie(res, token);
     return ok(res, { user: publicUser(user), mfaEnrollmentRequired: true, mfaReason: reason });
   }
@@ -187,11 +189,17 @@ router.post('/login/mfa', (req, res) => {
   const { mfaToken, code, trustDevice } = req.body || {};
   const pending = getMfaPending(mfaToken);
   if (!pending) return fail(res, 400, '二次验证已过期，请重新登录');
+  // 防止对 6 位动态码做暴力尝试：同一 pending 最多允许 5 次失败，超限销毁并需重新登录
+  if (Number(pending.attempts || 0) >= 5) {
+    consumeMfaPending(mfaToken);
+    return fail(res, 429, '验证码错误次数过多，请重新登录');
+  }
   const result = verifyMfa(pending.user_id, pending.totp_secret, code);
   if (!result.ok) {
+    recordMfaPendingFailure(mfaToken, 5);
     alert.raise({ type: 'mfa_failed', severity: 'warning', title: '二次验证失败',
-      detail: `账号 ${pending.username} 二次验证码错误`, username: pending.username, ip: pending.ip });
-    return fail(res, 400, '验证码错误或已使用');
+      detail: `账号 ${pending.username} 二次验证码${result.replay ? '已被使用（疑似重放）' : '错误'}`, username: pending.username, ip: pending.ip });
+    return fail(res, 400, result.replay ? '该验证码已使用，请等待下一个动态码' : '验证码错误或已使用');
   }
   consumeMfaPending(mfaToken);
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(pending.user_id);
@@ -297,12 +305,41 @@ router.post('/my/mfa/setup', (req, res) => {
   // 暂存到 mfa_pending，用特殊 token；设置流程在 5 分钟内完成
   const setupToken = createMfaPending({ id: req.user.id }, getClientIp(req, config.trustProxy), '', '', 'mfa-setup', 300);
   // 密钥仅在进程内暂存，确认启用后才落库
-  mfaSetupStore.set(setupToken, { secret, expiresAt: Date.now() + 300000, userId: req.user.id });
+  mfaSetupStore.set(setupToken, { secret, expiresAt: Date.now() + 300000, userId: req.user.id, attempts: 0 });
+  // 内存上限：清理过期项并在超限时淘汰最早条目，避免匿名/重复调用推高内存
+  if (mfaSetupStore.size > 1000) {
+    const now = Date.now();
+    for (const [k, v] of mfaSetupStore) if (v.expiresAt < now) mfaSetupStore.delete(k);
+    while (mfaSetupStore.size > 1000) mfaSetupStore.delete(mfaSetupStore.keys().next().value);
+  }
   ok(res, { setupToken, secret, uri: otpauthUri(secret, user.username), enabled: Boolean(user.totp_enabled) });
 });
 
 // 设置流程的临时密钥存储（进程内，5 分钟有效）
 const mfaSetupStore = new Map();
+
+// MFA 敏感操作（关闭 MFA / 重新生成恢复码）失败限速：10 次失败锁定 5 分钟
+const mfaCodeFailStore = new Map(); // userId -> { count, until }
+function mfaCodeBlocked(userId) {
+  const entry = mfaCodeFailStore.get(userId);
+  if (!entry) return false;
+  if (entry.until && entry.until > Date.now()) return true;
+  if (entry.until && entry.until <= Date.now()) mfaCodeFailStore.delete(userId);
+  return false;
+}
+function noteMfaCodeFail(userId) {
+  const now = Date.now();
+  const entry = mfaCodeFailStore.get(userId);
+  if (!entry || (entry.until && entry.until <= now)) {
+    mfaCodeFailStore.set(userId, { count: 1, until: 0 });
+    return;
+  }
+  entry.count += 1;
+  if (entry.count >= 10) {
+    entry.count = 0;
+    entry.until = now + 5 * 60 * 1000;
+  }
+}
 
 /** 生成 MFA 设置二维码 SVG（无需第三方依赖） */
 router.get('/my/mfa/qr.svg', (req, res) => {
@@ -322,23 +359,40 @@ router.post('/my/mfa/enable', (req, res) => {
   if (!pending || pending.expiresAt < Date.now() || pending.userId !== req.user.id) {
     return fail(res, 400, '设置会话已过期，请重新获取密钥');
   }
-  if (!verifyCode(pending.secret, code)) return fail(res, 400, '验证码错误，请核对后重试');
+  // 限制绑定流程的验证码尝试次数，防止枚举 6 位动态码
+  if (Number(pending.attempts || 0) >= 10) {
+    mfaSetupStore.delete(String(setupToken));
+    return fail(res, 429, '尝试次数过多，请重新获取二维码');
+  }
+  if (!verifyCode(pending.secret, code)) {
+    pending.attempts = Number(pending.attempts || 0) + 1;
+    if (pending.attempts >= 10) mfaSetupStore.delete(String(setupToken));
+    return fail(res, 400, '验证码错误，请核对后重试');
+  }
   const recovery = generateRecoveryCodes(10);
-  db.prepare('UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?').run(pending.secret, req.user.id);
+  db.prepare('UPDATE users SET totp_secret = ?, totp_enabled = 1, totp_last_step = 0 WHERE id = ?').run(pending.secret, req.user.id);
   saveRecoveryCodes(req.user.id, recovery);
   mfaSetupStore.delete(String(setupToken));
+  // 完成绑定后解除该账号所有“受限会话”的访问限制
+  db.prepare('UPDATE sessions SET mfa_required = 0 WHERE user_id = ?').run(req.user.id);
   ok(res, { recoveryCodes: recovery });
 });
 
 router.post('/my/mfa/disable', (req, res) => {
   const { password, code } = req.body || {};
+  if (mfaCodeBlocked(req.user.id)) return fail(res, 429, '尝试次数过多，请 5 分钟后再试');
   const user = db.prepare('SELECT password_hash, totp_secret, totp_enabled FROM users WHERE id = ?').get(req.user.id);
-  if (!verifyPassword(password, user.password_hash)) return fail(res, 400, '登录密码错误');
-  if (user.totp_enabled && !verifyMfa(req.user.id, user.totp_secret, code)) {
-    return fail(res, 400, '验证码或恢复码错误');
+  if (!verifyPassword(password, user.password_hash)) { noteMfaCodeFail(req.user.id); return fail(res, 400, '登录密码错误'); }
+  if (user.totp_enabled) {
+    const checked = verifyMfa(req.user.id, user.totp_secret, code);
+    if (!checked.ok) {
+      noteMfaCodeFail(req.user.id);
+      return fail(res, 400, checked.replay ? '该验证码已使用，请等待下一个动态码' : '验证码或恢复码错误');
+    }
   }
-  db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = '' WHERE id = ?").run(req.user.id);
+  db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = '', totp_last_step = 0 WHERE id = ?").run(req.user.id);
   db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(req.user.id);
+  mfaCodeFailStore.delete(req.user.id);
   ok(res);
 });
 
@@ -349,8 +403,14 @@ router.get('/my/mfa/recovery-codes', (req, res) => {
 
 router.post('/my/mfa/recovery-codes/regenerate', (req, res) => {
   const { code } = req.body || {};
+  if (mfaCodeBlocked(req.user.id)) return fail(res, 429, '尝试次数过多，请 5 分钟后再试');
   const user = db.prepare('SELECT totp_secret FROM users WHERE id = ?').get(req.user.id);
-  if (!verifyCode(user.totp_secret, code)) return fail(res, 400, '验证码错误');
+  const checked = verifyMfa(req.user.id, user.totp_secret, code);
+  if (!checked.ok) {
+    noteMfaCodeFail(req.user.id);
+    return fail(res, 400, checked.replay ? '该验证码已使用，请等待下一个动态码' : '验证码错误');
+  }
+  mfaCodeFailStore.delete(req.user.id);
   const recovery = generateRecoveryCodes(10);
   saveRecoveryCodes(req.user.id, recovery);
   ok(res, { recoveryCodes: recovery });
@@ -487,6 +547,8 @@ router.post('/admin/users/:id/reset-password', (req, res) => {
   const info = db.prepare('UPDATE users SET password_hash = ?, failed_attempts = 0, locked_until = 0 WHERE id = ?')
     .run(hashPassword(pwd), id);
   if (!info.changes) return fail(res, 404, '账号不存在');
+  // 重置密码后撤销该账号的所有现有会话，避免旧会话继续有效
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
   ok(res);
 });
 
@@ -1100,7 +1162,12 @@ function validateSetting(apiKey, raw) {
 
 router.get('/admin/settings', (req, res) => {
   const settings = {};
-  for (const [apiKey, dbKey] of Object.entries(SETTING_MAP)) settings[apiKey] = getSetting(dbKey);
+  for (const [apiKey, dbKey] of Object.entries(SETTING_MAP)) {
+    // 敏感口令绝不回传明文：SMTP 密码仅返回「是否已配置」
+    if (apiKey === 'smtpPass') continue;
+    settings[apiKey] = getSetting(dbKey);
+  }
+  settings.smtpPassConfigured = Boolean(String(getSetting('smtp_pass') || ''));
   // 证书仅回传「是否已配置」的状态，绝不回传私钥明文
   settings.tlsCertConfigured = Boolean(String(getSetting('https_cert') || '').trim());
   settings.tlsKeyConfigured = Boolean(String(getSetting('https_key') || '').trim());
@@ -1140,6 +1207,8 @@ router.put('/admin/settings', (req, res) => {
   const pending = {};
   for (const [apiKey, dbKey] of Object.entries(SETTING_MAP)) {
     if (req.body?.[apiKey] === undefined) continue;
+    // SMTP 密码不回显：留空表示保持原密码不变
+    if (apiKey === 'smtpPass' && String(req.body[apiKey] ?? '') === '') continue;
     const result = validateSetting(apiKey, req.body[apiKey]);
     if (!result.ok) return fail(res, 400, `设置项 ${apiKey} 的值不合法`);
     pending[dbKey] = result.value;
@@ -1274,7 +1343,7 @@ router.post('/admin/alerts/test-notify', async (req, res) => {
 // 管理员重置用户 MFA（账号丢失验证器时的事务恢复）
 router.post('/admin/users/:id/reset-mfa', (req, res) => {
   const id = safeInt(req.params.id);
-  const info = db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = '', force_mfa = 0 WHERE id = ?").run(id);
+  const info = db.prepare("UPDATE users SET totp_enabled = 0, totp_secret = '', force_mfa = 0, totp_last_step = 0 WHERE id = ?").run(id);
   if (!info.changes) return fail(res, 404, '账号不存在');
   db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(id);
   db.prepare('DELETE FROM trusted_devices WHERE user_id = ?').run(id);

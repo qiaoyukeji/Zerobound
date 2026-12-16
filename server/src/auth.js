@@ -25,12 +25,19 @@ const alert = require('./alert');
 
 const captchaStore = new Map();
 
+const CAPTCHA_MAX = 5000; // 内存上限：防止匿名大量请求 /api/captcha 导致 Map 无限增长
+
 function issueCaptcha() {
   const { id, text, svg } = { ...createCaptcha(), id: randomToken(12) };
-  captchaStore.set(id, { text: String(text).toLowerCase(), expiresAt: Date.now() + config.captchaMinutes * 60 * 1000 });
-  if (captchaStore.size > 500) {
+  const now = Date.now();
+  captchaStore.set(id, { text: String(text).toLowerCase(), expiresAt: now + config.captchaMinutes * 60 * 1000 });
+  if (captchaStore.size > CAPTCHA_MAX) {
     for (const [key, value] of captchaStore) {
-      if (value.expiresAt < Date.now()) captchaStore.delete(key);
+      if (value.expiresAt < now) captchaStore.delete(key);
+    }
+    // 清理过期项后仍超限：按插入顺序淘汰最旧验证码（Map 保证迭代顺序）
+    while (captchaStore.size > CAPTCHA_MAX) {
+      captchaStore.delete(captchaStore.keys().next().value);
     }
   }
   return { id, svg };
@@ -48,14 +55,15 @@ function verifyCaptcha(id, text) {
   return String(text).trim().toLowerCase() === item.text;
 }
 
-function createSession(user, ip, ua) {
+function createSession(user, ip, ua, opts = {}) {
   const token = randomToken(32);
   const now = nowSec();
   const hours = Number.parseInt(getSetting('session_hours') || '8', 10);
   db.prepare(`
-    INSERT INTO sessions (token, user_id, created_at, expires_at, ip, ua)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(token, user.id, now, now + hours * 3600, ip, String(ua || '').slice(0, 500));
+    INSERT INTO sessions (token, user_id, created_at, expires_at, ip, ua, mfa_required)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(token, user.id, now, now + hours * 3600, ip, String(ua || '').slice(0, 500),
+    opts.mfaRequired ? 1 : 0);
   return token;
 }
 
@@ -68,7 +76,8 @@ function getSessionUser(req) {
   if (!token) return null;
   const row = db.prepare(`
     SELECT u.id, u.username, u.real_name, u.is_admin, u.status,
-      u.account_type, u.valid_from, u.valid_until, u.totp_enabled, u.force_mfa, s.expires_at
+      u.account_type, u.valid_from, u.valid_until, u.totp_enabled, u.force_mfa,
+      s.expires_at, s.mfa_required
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND s.expires_at > ? AND u.status = 1
   `).get(token, nowSec());
@@ -181,8 +190,8 @@ function mfaReasonFor(user, ip, deviceId, policyForce) {
  * 完成登录：创建会话、写日志、触发告警。
  * 返回 { token, user }
  */
-function completeLogin(user, ip, ua, deviceId) {
-  const token = createSession(user, ip, ua);
+function completeLogin(user, ip, ua, deviceId, opts = {}) {
+  const token = createSession(user, ip, ua, opts);
   resetLoginFailure(user);
   logLogin(user.username, ip, ua, 'success', '登录成功');
   alert.checkNewDevice(user, deviceId, ip, ua);

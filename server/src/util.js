@@ -104,7 +104,9 @@ function nowSec() {
 }
 
 function csvCell(value) {
-  const text = String(value ?? '');
+  let text = String(value ?? '');
+  // 防 CSV 公式注入：以 = + - @ 或制表符/回车开头的单元格前置单引号，避免 Excel/WPS 当公式执行
+  if (/^[=+\-@\t\r]/.test(text) || /^\s+[=+\-@]/.test(text)) text = `'${text}`;
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

@@ -108,10 +108,16 @@ async function loadCaptcha() {
 
 function afterLogin(extra) {
   clearSessionCache();
-  if (extra?.mfaEnrollmentRequired) ElMessage.warning('请先完成双因素认证绑定');
-  else ElMessage.success('登录成功');
+  // 强制 MFA 但尚未绑定：直接进入个人中心完成绑定（服务端已限制该会话不能访问应用）
+  if (extra?.mfaEnrollmentRequired) {
+    ElMessage.warning('请先完成双因素认证绑定');
+    router.replace('/profile');
+    return;
+  }
+  ElMessage.success('登录成功');
   const redirect = route.query.redirect;
-  router.replace(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/portal');
+  const safe = typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//');
+  router.replace(safe ? redirect : '/portal');
 }
 
 async function submit() {

@@ -54,19 +54,28 @@ function generateCode(secret, atMs = Date.now()) {
   return totpAt(base32Decode(secret), counter);
 }
 
-/** 校验 TOTP，默认允许前后各 1 个时间窗（±30 秒）容错 */
-function verifyCode(secret, code, { window = 1 } = {}) {
+/**
+ * 校验 TOTP，默认允许前后各 1 个时间窗（±30 秒）容错。
+ * 返回 { ok, step }：step 为命中的时间步，用于防重放（同一码不允许重复使用）。
+ */
+function verifyCodeWithStep(secret, code, { window = 1 } = {}) {
   const input = String(code || '').replace(/\D/g, '');
-  if (input.length !== 6) return false;
+  if (input.length !== 6) return { ok: false, step: 0 };
   const buf = base32Decode(secret);
   const counter = Math.floor(Date.now() / 1000 / 30);
   for (let delta = -window; delta <= window; delta += 1) {
-    const candidate = totpAt(buf, counter + delta);
+    const step = counter + delta;
+    const candidate = totpAt(buf, step);
     if (candidate.length === input.length && crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(input))) {
-      return true;
+      return { ok: true, step };
     }
   }
-  return false;
+  return { ok: false, step: 0 };
+}
+
+/** 兼容旧调用：只返回布尔值 */
+function verifyCode(secret, code, options = {}) {
+  return verifyCodeWithStep(secret, code, options).ok;
 }
 
 function otpauthUri(secret, username, issuer = '零界零信任WebVPN') {
@@ -104,9 +113,17 @@ function consumeRecoveryCode(userId, code) {
   return true;
 }
 
-/** 校验 TOTP 或恢复码 */
+/** 校验 TOTP 或恢复码；TOTP 记录已用时间步，拒绝同一码重放 */
 function verifyMfa(userId, secret, code) {
-  if (verifyCode(secret, code)) return { ok: true, method: 'totp' };
+  const checked = verifyCodeWithStep(secret, code);
+  if (checked.ok) {
+    const row = db.prepare('SELECT totp_last_step FROM users WHERE id = ?').get(userId);
+    if (row && checked.step <= Number(row.totp_last_step || 0)) {
+      return { ok: false, replay: true };
+    }
+    db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ?').run(checked.step, userId);
+    return { ok: true, method: 'totp' };
+  }
   if (consumeRecoveryCode(userId, code)) return { ok: true, method: 'recovery' };
   return { ok: false };
 }
@@ -167,9 +184,25 @@ function consumeMfaPending(token) {
   db.prepare('DELETE FROM mfa_pending WHERE token = ?').run(String(token));
 }
 
+/**
+ * 记录一次二次验证失败；达到上限（默认 5 次）后直接销毁 pending，
+ * 防止对 6 位 TOTP 做暴力尝试。
+ */
+function recordMfaPendingFailure(token, maxAttempts = 5) {
+  const row = db.prepare('SELECT attempts FROM mfa_pending WHERE token = ?').get(String(token));
+  if (!row) return 0;
+  const next = Number(row.attempts || 0) + 1;
+  if (next >= maxAttempts) {
+    db.prepare('DELETE FROM mfa_pending WHERE token = ?').run(String(token));
+  } else {
+    db.prepare('UPDATE mfa_pending SET attempts = ? WHERE token = ?').run(next, String(token));
+  }
+  return next;
+}
+
 module.exports = {
-  base32Encode, base32Decode, generateSecret, generateCode, verifyCode,
+  base32Encode, base32Decode, generateSecret, generateCode, verifyCode, verifyCodeWithStep,
   otpauthUri, generateRecoveryCodes, saveRecoveryCodes, consumeRecoveryCode, verifyMfa,
   isTrustedDevice, trustDevice, listTrustedDevices, removeTrustedDevice,
-  createMfaPending, getMfaPending, consumeMfaPending, hashCode,
+  createMfaPending, getMfaPending, consumeMfaPending, recordMfaPendingFailure, hashCode,
 };

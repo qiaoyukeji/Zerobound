@@ -100,20 +100,36 @@ function maskSensitive(html) {
   return out;
 }
 
+/**
+ * 安全嵌入 <script> 的字符串字面量：JSON.stringify 后额外转义 < > & 与行分隔符，
+ * 防止用户名/IP 中的 </script> 等字符逃逸脚本标签造成 XSS。
+ */
+function jsLiteral(value) {
+  return JSON.stringify(String(value ?? ''))
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 /** 网页水印注入：斜向平铺、半透明、不可交互，含账号/IP/时间 */
 function buildWatermarkScript(username, ip) {
   const text = `${username} · ${ip} · ${new Date().toLocaleString('zh-CN', { hour12: false })}`;
-  const safeText = JSON.stringify(text);
+  const safeText = jsLiteral(text);
   return `<script>(function(){` +
     `try{if(document.getElementById('__zt_wm'))return;` +
     `var d=document.createElement('div');d.id='__zt_wm';` +
     `d.style.cssText='position:fixed;inset:0;z-index:2147483647;pointer-events:none;'+
       'overflow:hidden;opacity:.13;font:12px/1.4 -apple-system,Segoe UI,Microsoft YaHei,sans-serif;color:#000;';` +
-    `var t=${safeText};var rows=Math.ceil(innerHeight/160)+2,cols=Math.ceil(innerWidth/320)+2,html='';` +
+    `var t=${safeText};var rows=Math.ceil(innerHeight/160)+2,cols=Math.ceil(innerWidth/320)+2;` +
+    `var frag=document.createDocumentFragment();` +
     `for(var i=0;i<rows;i++){for(var j=0;j<cols;j++){` +
-    `html+='<div style=\\"position:absolute;left:'+(j*320)+'px;top:'+(i*160)+'px;'+
-      'transform:rotate(-30deg);white-space:nowrap;width:400px;text-align:center\\">'+t+'</div>';}}` +
-    `d.innerHTML=html;document.documentElement.appendChild(d);` +
+    `var s=document.createElement('div');` +
+    `s.style.cssText='position:absolute;left:'+(j*320)+'px;top:'+(i*160)+'px;'+
+      'transform:rotate(-30deg);white-space:nowrap;width:400px;text-align:center;';` +
+    `s.textContent=t;frag.appendChild(s);}}` +
+    `d.appendChild(frag);document.documentElement.appendChild(d);` +
     `}catch(e){}})();</script>`;
 }
 
@@ -125,10 +141,10 @@ function injectBeforeBodyClose(html, snippet) {
 
 /** SSO 表单代填脚本：按字段名/ID 定位并填入凭据 */
 function buildSsoScript(app, username, password) {
-  const userField = JSON.stringify(app.sso_user_field || '');
-  const passField = JSON.stringify(app.sso_pass_field || '');
-  const userValue = JSON.stringify(app.sso_username || username);
-  const passValue = JSON.stringify(password || '');
+  const userField = jsLiteral(app.sso_user_field || '');
+  const passField = jsLiteral(app.sso_pass_field || '');
+  const userValue = jsLiteral(app.sso_username || username);
+  const passValue = jsLiteral(password || '');
   const autoSubmit = app.sso_auto_submit ? 'true' : 'false';
   return `<script>(function(){` +
     `function set(el,v){var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');` +
@@ -221,7 +237,9 @@ function createProxyHandler() {
   const cache = new Map();
 
   function middlewareFor(app) {
-    const key = `${app.id}:${app.updated_at}`;
+    // 缓存键包含全部影响代理行为的字段：避免同一秒内连续保存时 updated_at 相同导致命中旧配置
+    const key = [app.id, app.updated_at, app.target_url, app.path_prefix, app.timeout_ms,
+      app.skip_tls_verify, app.headers_json, app.upstream_proxy].join('|');
     if (cache.has(key)) return cache.get(key);
     const base = proxyBase(app.id);
     const headerRules = parseHeaderRules(app.headers_json);
@@ -328,6 +346,13 @@ function createProxyHandler() {
 
     if (!appRow) return sendErrorPage(res, 404, '应用不存在或已下线', '该应用不存在，或已被管理员下线。');
     if (!user) return res.redirect(302, '/login?redirect=' + encodeURIComponent(req.originalUrl));
+    // 强制 MFA 但未完成绑定的受限会话：必须先到个人中心完成绑定，不能访问任何内网应用
+    if (user.mfa_required) {
+      logAccess({ userId: user.id, username: user.username, appId, appName: appRow.name,
+        method: req.method, path: detail.slice(0, 900), ip: getClientIp(req, config.trustProxy), status: 403, durationMs: Date.now() - started });
+      return sendErrorPage(res, 403, '需要完成双因素认证绑定',
+        '您的账号要求启用双因素认证，请先前往个人中心完成 MFA 绑定后再访问应用。');
+    }
     if (!hasAppPermission(user.id, appId)) {
       logAccess({ userId: user.id, username: user.username, appId, appName: appRow.name,
         method: req.method, path: detail.slice(0, 900), ip: getClientIp(req, config.trustProxy), status: 403, durationMs: Date.now() - started });
@@ -413,10 +438,14 @@ function createUpgradeHandler(proxyHandler) {
     const fakeReq = { cookies: { [cookieName]: token }, headers: req.headers, socket: req.socket };
     const user = getSessionUser(fakeReq);
     if (!user || !hasAppPermission(user.id, appId)) { socket.destroy(); return; }
+    if (user.mfa_required) { socket.destroy(); return; }
 
     const ip = getClientIp(req, config.trustProxy);
     const roleIds = getUserRoles(user.id).map((r) => r.id);
-    if (!evaluate({ userId: user.id, roleIds, appId, ip }).allowed) { socket.destroy(); return; }
+    const wsDecision = evaluate({ userId: user.id, roleIds, appId, ip });
+    if (!wsDecision.allowed) { socket.destroy(); return; }
+    // 与 HTTP 代理保持一致：策略要求二次验证但账号尚未绑定 MFA 时拒绝升级
+    if (wsDecision.action === 'require_mfa' && !user.totp_enabled) { socket.destroy(); return; }
 
     const mw = proxyHandler.getMiddleware(appRow);
     if (!mw || typeof mw.upgrade !== 'function') { socket.destroy(); return; }

@@ -261,6 +261,10 @@ addColumnIfMissing('users', 'valid_from', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'valid_until', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'last_ip', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'last_device', "TEXT NOT NULL DEFAULT ''");
+// 安全加固：记录最后一次成功消费的 TOTP 时间步（防重放）；会话标记是否必须先完成 MFA 绑定
+addColumnIfMissing('users', 'totp_last_step', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('sessions', 'mfa_required', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('mfa_pending', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
 
 addColumnIfMissing('apps', 'watermark_enabled', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('apps', 'mask_sensitive', 'INTEGER NOT NULL DEFAULT 0');

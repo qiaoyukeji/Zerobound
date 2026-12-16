@@ -127,7 +127,11 @@ app.use((err, req, res, next) => {
   logger.error('http', `${req.method} ${req.originalUrl}: ${err.message}`);
   if (res.headersSent) return next(err);
   if (req.path.startsWith('/api/')) {
-    return res.status(400).json({ ok: false, error: err.message || '请求处理失败' });
+    // 不把 body-parser 的内部解析细节（V8 报错文本）直接透给客户端
+    const parseFailed = err.type === 'entity.parse.failed' || err instanceof SyntaxError;
+    const tooLarge = err.type === 'entity.too.large';
+    const message = parseFailed ? '请求体不是合法的 JSON' : (tooLarge ? '请求体过大' : (err.message || '请求处理失败'));
+    return res.status(400).json({ ok: false, error: message });
   }
   return res.status(500).type('text').send('服务器内部错误');
 });
