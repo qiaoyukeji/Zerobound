@@ -1,0 +1,255 @@
+/* 零界零信任WebVPN · 代理改写自检页 外链样式
+   注意：外部 CSS 文件由代理按 text/css 透传，不做 url() 改写，因此这里不放绝对路径图片 */
+:root {
+  --accent: #2563eb;
+  --accent-2: #0e7490;
+  --bg: #f4f7fb;
+  --card: #ffffff;
+  --text: #1f2937;
+  --muted: #6b7280;
+  --line: #e5e7eb;
+  --ok: #16a34a;
+  --ok-bg: #ecfdf5;
+  --bad: #dc2626;
+  --bad-bg: #fef2f2;
+  --info: #2563eb;
+  --info-bg: #eff6ff;
+  --radius: 14px;
+  --shadow: 0 6px 24px rgba(15, 23, 42, .06);
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+code {
+  font-family: Consolas, "SFMono-Regular", Menlo, monospace;
+  font-size: 12px;
+  background: #f3f4f6;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1px 6px;
+  color: #111827;
+  word-break: break-all;
+}
+
+/* 探针元素：仅用于验证外链 CSS 是否真正生效 */
+.css-probe { display: none; color: rgb(37, 99, 235); }
+
+/* 顶部横幅 */
+.hero {
+  background-color: var(--accent);
+  color: #fff;
+  padding: 26px 20px 24px;
+}
+.hero-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.hero-logo {
+  flex: 0 0 auto;
+  background: rgba(255, 255, 255, .14);
+  border-radius: 14px;
+  padding: 8px;
+}
+.hero-text { flex: 1 1 auto; min-width: 0; }
+.hero-text h1 { margin: 0 0 2px; font-size: 22px; font-weight: 700; letter-spacing: .5px; }
+.hero-text p { margin: 0; font-size: 13px; opacity: .9; }
+
+.badge {
+  flex: 0 0 auto;
+  display: inline-block;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .18);
+  border: 1px solid rgba(255, 255, 255, .35);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge.proxied { background: var(--ok); border-color: transparent; }
+.badge.direct { background: #f59e0b; border-color: transparent; }
+
+.wrap {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 20px 36px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.card h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.grid > .card { margin-bottom: 0; }
+
+@media (max-width: 760px) {
+  .grid { grid-template-columns: 1fr; }
+  .hero-inner { flex-wrap: wrap; }
+  .hero-text h1 { font-size: 19px; }
+}
+
+.summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.summary-head h2 { margin-bottom: 4px; }
+.muted { color: var(--muted); margin: 0; font-size: 12px; }
+
+.bar {
+  height: 8px;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 12px 0 10px;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #22c55e, #16a34a);
+  border-radius: 999px;
+  transition: width .35s ease;
+}
+
+.counts { display: flex; gap: 8px; flex-wrap: wrap; }
+.pill {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+.pill.pass { background: var(--ok-bg); color: var(--ok); }
+.pill.fail { background: var(--bad-bg); color: var(--bad); }
+.pill.info { background: var(--info-bg); color: var(--info); }
+
+.kv { list-style: none; margin: 0; padding: 0; }
+.kv li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.kv li:last-child { border-bottom: 0; }
+.kv li > span {
+  flex: 0 0 116px;
+  color: var(--muted);
+  font-size: 12px;
+  padding-top: 2px;
+}
+
+.api-list { display: flex; flex-direction: column; gap: 6px; }
+.api-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.api-row:last-child { border-bottom: 0; }
+.api-row > span { flex: 0 0 150px; color: var(--muted); font-size: 12px; }
+
+.hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
+
+.btn, .btn-primary {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--text);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: .15s;
+}
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.btn-primary:hover { background: #1d4ed8; }
+
+.input {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  outline: none;
+  background: #fff;
+  color: var(--text);
+  width: 180px;
+}
+.input:focus { border-color: var(--accent); }
+
+.canvas-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+canvas#cv {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+  vertical-align: middle;
+}
+
+iframe#frame {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  margin: 8px 0 12px;
+  display: block;
+}
+
+.form-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; }
+.form-line > span { color: var(--muted); font-size: 12px; }
+
+.table-card { margin-top: 16px; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+th { color: var(--muted); font-weight: 600; font-size: 12px; background: #fafafa; }
+tr:last-child td { border-bottom: 0; }
+td.st { white-space: nowrap; font-weight: 600; }
+td.st.pass { color: var(--ok); }
+td.st.fail { color: var(--bad); }
+td.st.info { color: var(--info); }
+td.detail { color: #4b5563; word-break: break-word; }
+td.detail code { font-size: 12px; }
+
+.foot {
+  text-align: center;
+  color: #9ca3af;
+  font-size: 12px;
+  padding: 0 20px 26px;
+}

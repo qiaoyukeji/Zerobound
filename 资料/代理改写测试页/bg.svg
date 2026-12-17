@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200" width="600" height="200">
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0v40" fill="none" stroke="#ffffff" stroke-opacity=".22" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="600" height="200" fill="url(#grid)"/>
+  <circle cx="520" cy="40" r="70" fill="#ffffff" fill-opacity=".10"/>
+  <circle cx="90" cy="170" r="90" fill="#ffffff" fill-opacity=".08"/>
+  <path d="M420 150l40-40 30 30 60-70" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

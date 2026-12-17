@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>零界零信任WebVPN · 代理改写自检页</title>
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<style id="inline-style">
+  /* 内联 CSS 中的绝对 url()：WebVPN 代理应在 HTML 文本中把 /bg.svg 改写为 /p/<id>/bg.svg */
+  .hero {
+    background-image: linear-gradient(135deg, rgba(37, 99, 235, .93), rgba(14, 116, 144, .90)), url("/bg.svg");
+    background-size: cover;
+    background-position: center;
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <img id="logo" class="hero-logo" src="/logo.svg" alt="零界 logo" width="56" height="56">
+    <div class="hero-text">
+      <h1>代理改写自检页</h1>
+      <p>用于验证零界零信任WebVPN 对 HTML / CSS / JS 资源的路径改写、Cookie 与接口连通性</p>
+    </div>
+    <span id="mode-badge" class="badge">检测中…</span>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="card summary">
+    <div class="summary-head">
+      <div>
+        <h2>检测结果总览</h2>
+        <p id="summary-text" class="muted">正在运行自检…</p>
+      </div>
+      <button id="btn-rerun" class="btn-primary" type="button">重新检测</button>
+    </div>
+    <div class="bar"><span id="bar-pass"></span></div>
+    <div class="counts">
+      <span class="pill pass">通过 <b id="cnt-pass">0</b></span>
+      <span class="pill fail">失败 <b id="cnt-fail">0</b></span>
+      <span class="pill info">提示 <b id="cnt-info">0</b></span>
+    </div>
+  </section>
+
+  <div class="grid">
+
+    <section class="card">
+      <h2>① 资源与路径改写</h2>
+      <ul class="kv">
+        <li><span>当前地址</span><code id="v-href">-</code></li>
+        <li><span>路径前缀</span><code id="v-prefix">-</code></li>
+        <li><span>logo 原始 src</span><code id="v-logo-raw">-</code></li>
+        <li><span>logo 实际解析</span><code id="v-logo-resolved">-</code></li>
+        <li><span>外链 CSS</span><code id="v-css-raw">-</code></li>
+        <li><span>外链 JS</span><code id="v-js-raw">-</code></li>
+      </ul>
+      <p class="hint">被代理时，上述以 <code>/</code> 开头的路径应变为 <code>/p/&lt;应用ID&gt;/...</code>。</p>
+    </section>
+
+    <section class="card">
+      <h2>② 接口请求</h2>
+      <div class="api-list">
+        <div class="api-row"><span>相对前缀 `/api/ping`</span><code id="v-ping">等待</code></div>
+        <div class="api-row"><span>根路径 `/api/ping`</span><code id="v-root-ping">等待</code></div>
+        <div class="api-row"><span>`/api/echo?msg=hello`</span><code id="v-echo">等待</code></div>
+        <div class="api-row"><span>XHR `/api/ping`</span><code id="v-xhr">等待</code></div>
+      </div>
+      <p class="hint">JS 中写死的根路径 <code>/api/...</code> 不会被 HTML 改写，经代理时通常落到门户自身；请优先使用相对路径。</p>
+    </section>
+
+    <section class="card">
+      <h2>③ Cookie 与本地存储</h2>
+      <ul class="kv">
+        <li><span>服务端 Set-Cookie</span><code id="v-cookie-set">等待</code></li>
+        <li><span>后端读回 Cookie</span><code id="v-cookie-who">等待</code></li>
+        <li><span>localStorage 读写</span><code id="v-local">等待</code></li>
+        <li><span>sessionStorage 读写</span><code id="v-session">等待</code></li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>④ 交互与绘图</h2>
+      <p>点击计数：<button id="btn-counter" class="btn" type="button">点我 +1</button> <b id="v-counter">0</b></p>
+      <p>输入回显：<input id="in-echo" class="input" type="text" placeholder="输入任意内容" value="零界 WebVPN"> → <code id="v-echo-input">零界 WebVPN</code></p>
+      <p class="canvas-line">Canvas 绘制：<canvas id="cv" width="180" height="44"></canvas> <code id="v-canvas">等待</code></p>
+    </section>
+
+    <section class="card">
+      <h2>⑤ 敏感数据脱敏样例</h2>
+      <p class="hint">「系统设置」开启「敏感数据脱敏」后，下列文本在页面源码中应被星号替换。</p>
+      <ul class="kv sensitive">
+        <li><span>手机号</span><code class="v-phone">13812345678</code></li>
+        <li><span>身份证号</span><code class="v-id">340104199805121234</code></li>
+        <li><span>银行卡号</span><code class="v-bank">6222021234567890123</code></li>
+      </ul>
+      <p class="hint" id="v-mask">-</p>
+    </section>
+
+    <section class="card">
+      <h2>⑥ 内嵌框架与表单</h2>
+      <p>iframe 内页面：<code id="v-frame">加载中…</code></p>
+      <iframe id="frame" src="/frame.html" title="内嵌测试页" width="100%" height="70"></iframe>
+      <form id="form-test" action="/api/form" method="get" target="_blank" class="form-line">
+        <span>表单 action</span>
+        <code id="v-action">-</code>
+        <input type="text" name="name" class="input" value="zerobound">
+        <button class="btn" type="submit">提交测试</button>
+      </form>
+      <p class="hint">水印：<code id="v-watermark">检测中…</code></p>
+    </section>
+
+  </div>
+
+  <section class="card table-card">
+    <h2>逐项明细</h2>
+    <div class="table-wrap">
+      <table id="tbl">
+        <thead>
+          <tr><th style="width:110px">分组</th><th style="width:210px">检查项</th><th style="width:70px">结果</th><th>说明</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">零界零信任WebVPN · 代理改写自检页 · 仅用于本地验证，不依赖任何外部 CDN</footer>
+
+<i id="css-probe" class="css-probe" aria-hidden="true"></i>
+
+<script src="/app.js"></script>
+<script>
+  // 这一段是内联脚本：用来验证 HTML 中内联 JS 正常执行、以及页面本身没有脚本报错
+  window.__PT_INLINE_OK__ = true;
+</script>
+</body>
+</html>
