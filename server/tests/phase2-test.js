@@ -73,7 +73,7 @@ async function main() {
   const preDb = new DatabaseSync(DB_PATH);
   preDb.close();
 
-  require('./src/index');
+  require('../src/index');
   const db = new DatabaseSync(DB_PATH);
   db.prepare("UPDATE settings SET value = '0' WHERE key = 'captcha_enabled'").run();
   // 测试夹具：跳过默认管理员首次登录强制改密
@@ -89,7 +89,7 @@ async function main() {
   const AH = { Cookie: adminCookie };
 
   // ---------- TOTP 模块单元测试 ----------
-  const mfa = require('./src/mfa');
+  const mfa = require('../src/mfa');
   const secret = mfa.generateSecret();
   check('TOTP 密钥为 Base32', /^[A-Z2-7]{32}$/.test(secret), secret);
   const code = mfa.generateCode(secret);
@@ -101,16 +101,16 @@ async function main() {
   check('恢复码生成 10 个', recovery.length === 10 && recovery[0].includes('-'));
 
   // ---------- 密码学：加解密 ----------
-  const { encryptSecret, decryptSecret } = require('./src/util');
+  const { encryptSecret, decryptSecret } = require('../src/util');
   const enc = encryptSecret('MyP@ss123');
   check('加密串格式正确', enc.startsWith('v1.'), enc);
   check('解密还原正确', decryptSecret(enc) === 'MyP@ss123');
   check('密文不泄露明文', !enc.includes('MyP@ss'));
-  const smtp = require('./src/smtp');
+  const smtp = require('../src/smtp');
   check('零依赖 SMTP 模块可加载', typeof smtp.sendMail === 'function');
 
   // ---------- 策略引擎单元测试 ----------
-  const policy = require('./src/policy');
+  const policy = require('../src/policy');
   check('CIDR 匹配 192.168.1.0/24', policy.ipInWhitelist('192.168.1.50', '192.168.1.0/24'));
   check('CIDR 不匹配其他网段', !policy.ipInWhitelist('192.168.2.50', '192.168.1.0/24'));
   check('单 IP 精确匹配', policy.ipInWhitelist('10.0.0.5', '10.0.0.5'));
@@ -201,14 +201,14 @@ async function main() {
   // 恢复码登录
   r = await request('POST', BASE + '/api/login', { username: 'mfauser', password: 'Mfa@123456', deviceId: 'new-device-002' });
   const recoveryToken = r.json?.mfaToken;
-  const recoveryCode = require('./src/mfa');
+  const recoveryCode = require('../src/mfa');
   const db2 = new DatabaseSync(DB_PATH);
   const codes = await request('GET', BASE + '/api/my/mfa/recovery-codes', undefined, { headers: { Cookie: mfaSession } });
   check('可查询剩余恢复码数量', codes.json?.remaining === 10, JSON.stringify(codes.json));
   db2.close();
 
   // ---------- 水印 / 脱敏 单元验证 ----------
-  const { maskSensitive, buildWatermarkScript } = require('./src/proxy');
+  const { maskSensitive, buildWatermarkScript } = require('../src/proxy');
   const sample = '<div>身份证 110101199001011234 手机 13812345678 卡 6222021234567890123</div>';
   const masked = maskSensitive(sample);
   check('脱敏身份证', masked.includes('110101********1234'), masked);

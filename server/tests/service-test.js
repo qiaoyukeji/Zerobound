@@ -11,7 +11,7 @@
  *   4) 同端口修改绑定 IP（127.0.0.1 ↔ 0.0.0.0）：异步切换 + 回滚保护
  *   5) 非法输入：端口越界、非法 IP、非本机 IP、端口被占用
  *   6) 环境变量 HOST/PORT 锁定：后台不可改，提交原值放行
- * 运行：cd server && node service-test.js
+ * 运行：cd server && node tests/service-test.js
  */
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -30,8 +30,8 @@ const RUNTIME2 = path.join(TMP2, 'runtime.json');
 process.env.DB_PATH = DB_PATH;
 process.env.ZT_DESKTOP = '1';
 process.env.ZT_RUNTIME_FILE = RUNTIME;
-const db = require('./src/db').db;
-const { hashPassword } = require('./src/util');
+const db = require('../src/db').db;
+const { hashPassword } = require('../src/util');
 db.prepare("UPDATE settings SET value = '0' WHERE key = 'captcha_enabled'").run();
 // 测试夹具：跳过默认管理员首次登录强制改密
 db.prepare("UPDATE users SET must_change_password = 0 WHERE username = 'admin'").run();
@@ -96,7 +96,7 @@ function cleanEnv(extra = {}) {
 
 function spawnServer(env, label) {
   const child = spawn(process.execPath, ['src/index.js'], {
-    cwd: __dirname, env, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
   child.stdout.on('data', (d) => { logs += d.toString(); });

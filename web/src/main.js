@@ -33,12 +33,15 @@ const TDesignComponents = {
 import App from './App.vue';
 import router from './router';
 import { initTheme } from './theme';
+import { isDesktopShell } from './desktop';
 import './theme.css';
 import './tdesign.css';
 import './styles.css';
 
 // 尽早应用主题，避免首屏闪烁
 initTheme();
+// 桌面客户端：为标题栏预留顶部空间（TitleBar 为 fixed 定位）
+if (isDesktopShell) document.documentElement.classList.add('tauri-shell');
 
 const app = createApp(App);
 

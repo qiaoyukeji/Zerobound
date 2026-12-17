@@ -16,6 +16,7 @@
  */
 import { createRouter, createWebHistory } from 'vue-router';
 import { api } from './api';
+import { isDesktopShell } from './desktop';
 
 const routes = [
   { path: '/', name: 'home', component: () => import('./views/Home.vue') },
@@ -51,6 +52,8 @@ const router = createRouter({
 let sessionCache = null;
 
 router.beforeEach(async (to) => {
+  // 桌面客户端不展示营销首页：直接进入登录页（浏览器部署仍保留产品介绍首页）
+  if (to.path === '/' && isDesktopShell) return { path: '/login' };
   // 首页与登录页公开访问，其余路由统一鉴权
   if (to.path === '/' || to.path === '/login') return true;
   if (!sessionCache) {

@@ -112,7 +112,7 @@ onMounted(load);
 
 <style scoped>
 .cp-page {
-  min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
   padding: 32px 16px; background: var(--bg-page, #f5f6f8); position: relative;
 }
 .cp-tools { position: absolute; top: 16px; right: 20px; display: flex; align-items: center; gap: 6px; }

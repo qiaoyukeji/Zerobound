@@ -1,12 +1,20 @@
 {
   "name": "zero-trust-web-portal-server",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "private": true,
+  "license": "Apache-2.0",
+  "author": "查文文 <wenwenzha@outlook.com>",
   "description": "零界零信任WebVPN 后端服务 - Express + better-sqlite3 + http-proxy-middleware",
+  "homepage": "https://github.com/qiaoyukeji/Zerobound",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/qiaoyukeji/Zerobound.git"
+  },
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "dev": "node --watch src/index.js",
+    "test": "node tests/run-all.js"
   },
   "engines": {
     "node": ">=22.5.0"

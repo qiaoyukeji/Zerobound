@@ -5,11 +5,14 @@
  *
  *   零界零信任WebVPN-vX.Y.Z-win-x64-green/
  *     ztportal.exe                        主程序
- *     node-server-<triple>.exe           Node 后端 sidecar
- *     resources/app/server/...           后端源码与依赖
- *     resources/app/web/dist/...         前端静态产物
+ *     node-server.exe                     Node 后端 sidecar（重命名自二进制 sidecar）
+ *     resources/app/server/src            后端源码
+ *     resources/app/server/node_modules   后端生产依赖
+ *     resources/app/web/dist/...          前端静态产物
+ *     resources/app/LICENSE 等            许可与第三方声明
  *     启动.bat                            一键启动
  *     使用说明.txt
+ *     LICENSE / NOTICE / THIRD-PARTY-NOTICES.md
  *
  * 前置条件：已执行 node scripts/build-desktop.js --no-install 产出 release 主程序。
  * 用法：node scripts/build-portable.js [--no-zip]
@@ -94,26 +97,41 @@ function main() {
   fs.writeFileSync(path.join(OUT_DIR, '启动.bat'), Buffer.from(bat, 'utf8'));
 
   const readme = [
-    '零界零信任WebVPN · Windows 绿色版',
-    '========================================',
+    '零界零信任WebVPN · Windows 绿色版（v' + VERSION + '）',
+    '================================================================',
     '',
-    '启动：双击「启动.bat」（或直接运行 ztportal.exe）。',
-    '退出：关闭应用窗口，后端进程会随之结束。',
+    '启动：双击「启动.bat」（或直接运行 ztportal.exe），稍候片刻自动打开登录窗口。',
+    '退出：点击主窗口右上角 × 会隐藏到系统托盘（右下角图标），本地服务继续运行；',
+    '      如需彻底退出，请右键托盘图标选择「退出」。',
+    '',
+    '初始管理员：admin / Admin@123456（首次登录后必须修改初始密码）。',
     '',
     '目录说明：',
-    '  ztportal.exe                 主程序（内嵌 WebView）',
-    '  node-server.exe              Node 后端',
-    '  resources/app/server         后端源码与依赖',
-    '  resources/app/web/dist       前端静态产物',
+    '  ztportal.exe                     主程序（桌面窗口，内嵌 WebView2）',
+    '  node-server.exe                  内置 Node 后端（本地服务，仅监听本机）',
+    '  resources/app/server/src         后端源码',
+    '  resources/app/server/node_modules 后端依赖',
+    '  resources/app/web/dist           前端界面',
+    '  LICENSE / NOTICE                 开源许可（Apache-2.0）与版权声明',
+    '  THIRD-PARTY-NOTICES.md           第三方组件许可清单',
     '',
-    '数据：数据库存放在当前用户的 AppData 目录，不随绿色包移动；',
-    '      如需迁移数据，请复制 %APPDATA%\\com.workbuddy.ztportal 下的 portal.db。',
+    '数据位置：数据库与日志保存在当前用户目录 %APPDATA%\\com.workbuddy.ztportal，',
+    '          不随绿色包存放；迁移或备份时复制该目录即可。',
     '',
-    '默认管理员：admin / Admin@123456（首次登录后请立即修改密码）。',
-    '版本：' + VERSION,
+    '隐私说明：本软件不收集、不上传任何数据；所有账号、配置与日志仅保存在本机。',
+    '隐私政策：https://github.com/qiaoyukeji/Zerobound/blob/main/docs/PRIVACY.md',
+    '项目主页：https://github.com/qiaoyukeji/Zerobound',
     '',
   ].join('\r\n');
   fs.writeFileSync(path.join(OUT_DIR, '使用说明.txt'), Buffer.from(readme, 'utf8'));
+
+  // 许可与第三方声明：同时放在绿色包根目录，便于用户直接查看
+  for (const name of ['LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md']) {
+    const from = path.join(ROOT, name);
+    if (!fs.existsSync(from)) fail(`缺少许可文件: ${name}`);
+    fs.copyFileSync(from, path.join(OUT_DIR, name));
+  }
+  log('已复制许可文件 (LICENSE / NOTICE / THIRD-PARTY-NOTICES.md)');
 
   if (NO_ZIP) {
     log('已跳过压缩（--no-zip）');

@@ -78,7 +78,7 @@ async function main() {
   // 预建库以关闭验证码
   const preDb = new DatabaseSync(DB_PATH);
   preDb.close();
-  require('./src/index');
+  require('../src/index');
   const bootstrap = new DatabaseSync(DB_PATH);
   bootstrap.prepare("UPDATE settings SET value='0' WHERE key='captcha_enabled'").run();
   // 测试夹具：跳过默认管理员首次登录强制改密

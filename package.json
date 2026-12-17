@@ -1,8 +1,15 @@
 {
   "name": "ztportal-desktop",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "private": true,
+  "license": "Apache-2.0",
+  "author": "查文文 <wenwenzha@outlook.com>",
   "description": "零界零信任WebVPN · 应用安全接入门户 Tauri 桌面客户端",
+  "homepage": "https://github.com/qiaoyukeji/Zerobound",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/qiaoyukeji/Zerobound.git"
+  },
   "scripts": {
     "icons": "node scripts/generate-icons.js",
     "prepare:res": "node scripts/prepare-tauri-resources.js",
@@ -13,7 +20,9 @@
     "build:portable-exe": "node scripts/build-portable-exe.js",
     "build:all": "node scripts/build-desktop.js --no-install --portable",
     "check:env": "node scripts/build-desktop.js --check",
-    "build:msix": "node scripts/build-msix.js"
+    "build:msix": "node scripts/build-msix.js",
+    "notices": "node scripts/generate-third-party-notices.js",
+    "screenshots": "node scripts/capture-store-screenshots.js"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

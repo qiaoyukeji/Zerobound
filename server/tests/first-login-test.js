@@ -9,7 +9,7 @@
  *   4) 改密后登录提示自动隐藏、旧密码失效、新密码可正常登录
  *   5) 管理员重置密码后，该用户下次登录同样被强制改密
  *   6) 管理员新建的账号不强制首次改密
- * 运行：cd server && node first-login-test.js
+ * 运行：cd server && node tests/first-login-test.js
  */
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -44,7 +44,7 @@ async function req(urlPath, { method = 'GET', cookie, body } = {}) {
 let proc = null;
 async function main() {
   proc = spawn(process.execPath, ['src/index.js'], {
-    cwd: __dirname,
+    cwd: path.join(__dirname, '..'),
     env: {
       ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH,
       INIT_ADMIN_PASS: '', CAPTCHA_MINUTES: '5',

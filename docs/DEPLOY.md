@@ -166,19 +166,19 @@ node scripts/build-desktop.js --help     # 查看帮助
 ### 5.2 构建产物
 
 ```
-src-tauri/target/release/bundle/nsis/零界零信任WebVPN_2.3.1_x64-setup.exe      # 安装包（可选）
-dist-portable/零界零信任WebVPN-v2.3.1-win-x64-green/                            # 绿色版目录（免安装）
-dist-portable/零界零信任WebVPN-v2.3.1-win-x64-green.zip                         # 绿色版（目录压缩包）
-dist-portable/零界零信任WebVPN-v2.3.1-win-x64-单文件.exe                        # 绿色版（单文件，双击即运行）
-dist-msix/ZeroBound-2.3.1-x64.msix                                             # MSIX 包（绿色免安装，可上架微软商店）
-dist-msix/layout-2.3.1.0/                                                      # MSIX 布局目录（供 makeappx 二次打包）
+src-tauri/target/release/bundle/nsis/零界零信任WebVPN_2.4.0_x64-setup.exe      # 安装包（可选）
+dist-portable/零界零信任WebVPN-v2.4.0-win-x64-green/                            # 绿色版目录（免安装）
+dist-portable/零界零信任WebVPN-v2.4.0-win-x64-green.zip                         # 绿色版（目录压缩包）
+dist-portable/零界零信任WebVPN-v2.4.0-win-x64-单文件.exe                        # 绿色版（单文件，双击即运行）
+dist-msix/ZeroBound-2.4.0-x64.msix                                             # MSIX 包（绿色免安装，可上架微软商店）
+dist-msix/layout-2.4.0.0/                                                      # MSIX 布局目录（供 makeappx 二次打包）
 dist-msix/README-提交说明.txt                                                  # 微软商店提交前替换真实身份的说明
 ```
 
 安装包默认仅打 NSIS（Windows 安装程序），因中文产品名在 WiX/MSI 下存在兼容问题。核心程序为 `src-tauri/target/release/ztportal.exe`。绿色版与 MSIX 均为**免安装、下载即运行**：无需管理员权限、不写注册表，数据写入当前用户 `%APPDATA%\com.workbuddy.ztportal`。
 
 **绿色版两种形态**：
-- **单文件 EXE（推荐）**：`零界零信任WebVPN-v2.3.1-win-x64-单文件.exe`，约 42 MB。**双击即可运行**，无需解压、无需找 bat。首次双击会自解压到 `%LOCALAPPDATA%\ZTPortalPortable-<版本>`（含 Node 运行时），之后再次双击秒开。自解压器由 `scripts/sfx-launcher.rs`（Rust 标准库，零依赖）编译，使用系统自带 `tar.exe` 释放内置 ZIP。绿色版目录与单文件包内 sidecar 固定命名为 `node-server.exe`（Tauri 运行时按此名解析，不能带 target triple 后缀）。
+- **单文件 EXE（推荐）**：`零界零信任WebVPN-v2.4.0-win-x64-单文件.exe`，约 42 MB。**双击即可运行**，无需解压、无需找 bat。首次双击会自解压到 `%LOCALAPPDATA%\ZTPortalPortable-<版本>`（含 Node 运行时），之后再次双击秒开。自解压器由 `scripts/sfx-launcher.rs`（Rust 标准库，零依赖）编译，使用系统自带 `tar.exe` 释放内置 ZIP。绿色版目录与单文件包内 sidecar 固定命名为 `node-server.exe`（Tauri 运行时按此名解析，不能带 target triple 后缀）。
 - **目录压缩包**：`...-green.zip`，解压后可直接双击 `ztportal.exe`（或 `启动.bat`）；数据库写入当前用户 AppData 目录，不写注册表。
 
 单文件 EXE 由 `scripts/build-portable-exe.js` 生成：用 7zip-bin 的 7za 压缩绿色目录 → 拼接 `[stub][zip][marker]`。若需单独重打：`node scripts/build-portable-exe.js`。
@@ -200,7 +200,7 @@ dist-msix/README-提交说明.txt                                               
 - **监听端口**：1024–65535；保存后后端先将新监听起好再关闭旧端口，浏览器自动跳转到新地址，已有会话 Cookie 同主机名跨端口有效。切换失败（端口被占用等）自动回滚，不会丢失原监听。
 - 桌面绿色版的默认绑定为「仅本机」，不会触发防火墙弹窗、不对局域网暴露；如需给同网段设备访问，可改为「所有网卡」或某个网卡 IP，同时在防火墙放行对应端口。
 - 若启动时通过环境变量 `HOST` / `PORT` 显式指定了监听地址或端口，后台对应项会锁定为只读并提示来源，尝试修改返回 409；此时请修改环境变量后重启。
-- 登录页页脚、门户页脚与管理后台顶栏均实时展示当前访问地址与端口。
+- 管理后台顶栏的服务胶囊实时展示当前访问地址与端口，点击可进入「服务访问」设置；登录页与应用门户保持简洁，不展示内部端口与地址信息。
 
 ### 5.5 MSIX 打包与微软商店提交
 
@@ -225,23 +225,23 @@ node scripts/build-msix.js \
   --publisher="CN=你的 Publisher ID（Partner Center → 产品标识 → Package/Identity 中查看）" \
   --publisher-display-name="你注册的发布者显示名" \
   --display-name="零界零信任WebVPN" \
-  --version=2.3.1.0
+  --version=2.4.0.0
 
 # 可选：--config=相对路径 指定其他身份配置文件
 ```
 
 - 身份字段说明：`identityName` 对应 `Package/Identity/Name`，`publisher` 必须为 `CN=<Publisher GUID>`（与 Partner Center 产品标识逐字一致），`publisherDisplayName` 对应发布者显示名，`displayName` 对应 `Package/DisplayName`，`version` 为四段数字。`msix.identity.json` 已加入 `.gitignore`，不会被提交；模板见 `msix.identity.example.json`。
-- 商店列表文案、隐私政策、认证测试说明与截图清单见 [`资料/微软商店提交材料.md`](资料/微软商店提交材料.md)。
+- 商店列表文案、隐私政策链接、认证测试说明与截图清单见 [`store/SUBMISSION.md`](../store/SUBMISSION.md)，截图位于 `store/screenshots/`。
 
-- 依赖 Windows SDK 的 `makeappx.exe`（脚本会自动探测 `Windows Kits\10\bin\*\x64\makeappx.exe`，并生成 6 张商店图标到 `Assets/`）；未安装 SDK 时仍可产出 `dist-msix/layout-2.3.1.0/` 与 `AppxManifest.xml`。
-- 脚本产物：`dist-msix/ZeroBound-2.3.1-x64.msix`（约 46 MB，含 Node 运行时与完整前端）以及 `dist-msix/README-提交说明.txt`。
-- **提交前必须替换** `AppxManifest.xml` 中的 `Identity Name`、`Publisher`（必须与 Partner Center 注册信息逐字一致，否则签名/上传校验失败）；`PublisherDisplayName` 与 `DisplayName` 可按需修改。版本号使用四段（如 `2.3.1.0`），每次提交需递增。
+- 依赖 Windows SDK 的 `makeappx.exe`（脚本会自动探测 `Windows Kits\10\bin\*\x64\makeappx.exe`，并生成 6 张商店图标到 `Assets/`）；未安装 SDK 时仍可产出 `dist-msix/layout-2.4.0.0/` 与 `AppxManifest.xml`。
+- 脚本产物：`dist-msix/ZeroBound-2.4.0-x64.msix`（约 46 MB，含 Node 运行时与完整前端）以及 `dist-msix/README-提交说明.txt`。
+- **提交前必须替换** `AppxManifest.xml` 中的 `Identity Name`、`Publisher`（必须与 Partner Center 注册信息逐字一致，否则签名/上传校验失败）；`PublisherDisplayName` 与 `DisplayName` 可按需修改。版本号使用四段（如 `2.4.0.0`），每次提交需递增。
 - 商店要求代码签名：本脚本产出的 `.msix` 为未签名包，上传 Partner Center 后由微软重新签名；本地侧载测试需先以受信任证书签名（`signtool sign /fd SHA256 /a /f cert.pfx /p 密码 包路径`）。`assets` 图标由 `scripts/msix-assets.ps1` 从 `src-tauri/icons/128x128@2x.png` 生成（纯 ASCII 脚本，避免 PowerShell 编码问题）。
 - 完整提交步骤：在 Partner Center 创建应用 → 保留/记录 Identity Name 与 Publisher → 用上面的命令重新打包 → 在「程序包」页上传 `.msix` → 填写商店信息（隐私政策 URL、支持联系方式、类别等）→ 提交认证。应用内下载/登录/数据保存在本地 AppData，不依赖额外服务；被审核时请提供可离线演示的初始账号（`admin` / 初始密码，首次登录后修改）。
 
 ### 5.6 安装与使用
 
-1. 绿色版：解压 `...-green.zip` 后双击 `ztportal.exe`，或直接双击单文件 `...-单文件.exe`（首次需稍等自解压）；MSIX：双击 `ZeroBound-2.3.1-x64.msix` 安装后从开始菜单启动（需已启用 Windows 的「开发人员模式」或受信任证书）。
+1. 绿色版：解压 `...-green.zip` 后双击 `ztportal.exe`，或直接双击单文件 `...-单文件.exe`（首次需稍等自解压）；MSIX：双击 `ZeroBound-2.4.0-x64.msix` 安装后从开始菜单启动（需已启用 Windows 的「开发人员模式」或受信任证书）。
 2. 首次启动会自动启动本地服务（约 1–3 秒），默认地址 `http://127.0.0.1:18080`。
 3. 使用与 Web 版相同的账号密码登录；服务端地址为本机回环，无需额外配置。可在「系统设置 → 服务访问」修改端口与绑定 IP。
 4. 关闭窗口会最小化到托盘，右键托盘图标选择「退出」才会真正结束后端进程；卸载 MSIX 通过「设置 → 应用」卸载即可，绿色版直接删除目录（数据目录 `%APPDATA%\com.workbuddy.ztportal` 如需保留可备份后删除）。

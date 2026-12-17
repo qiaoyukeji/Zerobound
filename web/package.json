@@ -1,8 +1,15 @@
 {
   "name": "zero-trust-web-portal-web",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "private": true,
+  "license": "Apache-2.0",
+  "author": "查文文 <wenwenzha@outlook.com>",
   "description": "零界零信任WebVPN 前端 - Vue3 + Element Plus + TDesign",
+  "homepage": "https://github.com/qiaoyukeji/Zerobound",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/qiaoyukeji/Zerobound.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -1,14 +1,14 @@
 <template>
   <div class="login-page">
     <div class="login-tools">
-      <t-button variant="text" size="small" @click="router.push('/')">返回首页</t-button>
+      <t-button v-if="!desktopShell" variant="text" size="small" @click="router.push('/')">返回首页</t-button>
       <ThemeSwitcher />
     </div>
 
     <div class="login-card">
       <div class="login-brand">
-        <BrandLogo variant="full" :name="siteName" />
-        <h1 class="login-title"><VersionInfo variant="badge" /></h1>
+        <img class="login-mark" src="/logo-mark.svg" alt="" />
+        <h1 class="login-title">{{ siteName }}</h1>
         <p>零信任 WebVPN 应用门户 · 安全接入内网业务</p>
       </div>
 
@@ -93,14 +93,8 @@
         <t-button variant="text" block style="margin-top:4px" @click="backToPassword">返回重新登录</t-button>
       </t-form>
 
-      <div class="login-footer">
-        请通过单位统一入口访问 · 禁止共享账号
-        <div class="login-feedback">问题反馈：<a href="mailto:wenwenzha@outlook.com">wenwenzha@outlook.com</a></div>
-        <div v-if="serviceInfo.port" class="login-service">
-          访问地址 {{ currentOrigin }} · 服务端口 {{ serviceInfo.port }}（{{ serviceInfo.scheme.toUpperCase() }}）
-        </div>
-      </div>
-      <VersionInfo variant="footer" />
+      <div class="login-footer">禁止共享账号 · 离席请退出</div>
+      <div class="login-ver">{{ VERSION_LABEL }} · {{ EDITION }}</div>
     </div>
   </div>
 </template>
@@ -117,13 +111,14 @@ const ElMessage = {
   error: (m) => MessagePlugin.error(m),
 };
 import ThemeSwitcher from '../components/ThemeSwitcher.vue';
-import VersionInfo from '../components/VersionInfo.vue';
-import BrandLogo from '../components/BrandLogo.vue';
 import { api } from '../api';
 import { clearSessionCache } from '../router';
+import { isDesktopShell } from '../desktop';
+import { VERSION_LABEL, EDITION } from '../version';
 
 const router = useRouter();
 const route = useRoute();
+const desktopShell = isDesktopShell;
 const siteName = ref('零界零信任WebVPN');
 const captchaSvg = ref('');
 const captchaId = ref('');
@@ -141,9 +136,6 @@ const sendingMail = ref(false);
 const mailSent = ref(false);
 const mailCooldown = ref(0);
 let cooldownTimer = null;
-// 当前服务监听信息（端口/协议）与当前页面访问来源，显示在登录页底部
-const serviceInfo = reactive({ port: 0, scheme: 'http', host: '', desktop: false });
-const currentOrigin = typeof location !== 'undefined' ? location.origin : '';
 // 默认管理员提示（服务端仅在初始管理员仍使用默认密码且尚未首次改密时下发）
 const defaultAdmin = ref(null);
 
@@ -314,10 +306,6 @@ onMounted(async () => {
     if (s.settings?.siteName) siteName.value = s.settings.siteName;
   } catch { /* 未登录时忽略 */ }
   try {
-    const info = await api.serviceInfo();
-    if (info.service) Object.assign(serviceInfo, info.service);
-  } catch { /* 忽略，仅影响底部地址展示 */ }
-  try {
     const hint = await api.loginHint();
     defaultAdmin.value = hint.defaultAdmin || null;
   } catch { /* 忽略，仅影响默认账号提示 */ }
@@ -370,16 +358,16 @@ onMounted(async () => {
 .send-code-btn { flex: none; white-space: nowrap; }
 .trust-check { font-size: 13px; }
 .otp-input :deep(input) { letter-spacing: 6px; font-size: 20px; text-align: center; font-variant-numeric: tabular-nums; }
-.login-brand { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.login-brand h1.login-title { margin: 0; }
-.login-brand h1 :deep(.ver-badge) { vertical-align: middle; }
-.login-page :deep(.ver-footer) { padding: 6px 16px 0; }
-.login-service {
-  margin-top: 4px; font-size: 11px; color: var(--text-tertiary, #9ca3af);
-  word-break: break-all; font-variant-numeric: tabular-nums;
+.login-brand { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.login-mark { width: 46px; height: 46px; display: block; }
+.login-brand h1.login-title {
+  margin: 4px 0 0; font-size: 19px; font-weight: 650; letter-spacing: .2px;
+  color: var(--text-primary);
 }
-.login-feedback { margin-top: 4px; font-size: 11px; color: var(--text-tertiary, #9ca3af); word-break: break-all; }
-.login-feedback a { color: inherit; text-decoration: underline; }
+.login-ver {
+  margin-top: 10px; text-align: center; font-size: 11px;
+  color: var(--text-tertiary, #9ca3af); letter-spacing: .3px;
+}
 
 .default-admin-tip {
   margin: 0 0 18px; padding: 12px 14px; border-radius: var(--radius-sm, 8px);

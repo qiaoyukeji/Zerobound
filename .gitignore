@@ -83,6 +83,15 @@ dist-portable/.payload-*.zip
 
 # ---------- 编辑器 / 工具会话产物 ----------
 *.miora
+# 截图脚本临时产物（seed 数据库、会话缓存等）
+store/screenshots/_work/
+test-results/
+playwright-report/
+
+# ---------- 本地测试临时文件 ----------
+server/.tmp-*
+server/tests/.tmp-*
+*.tmp.json
 
 # ---------- 临时文件 ----------
 *.tmp

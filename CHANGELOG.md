@@ -4,6 +4,27 @@
 
 ---
 
+## [2.4.0] - 2026-12-17
+
+### 新增
+- **自绘无边框标题栏（桌面端）**：Tauri 主窗口改为无边框 + 系统阴影（`decorations(false)` + `shadow(true)`），新增 `web/src/components/TitleBar.vue` 与 Rust 命令 `win_control` / `win_state`（最小化、最大化 / 还原、关闭、拖动；双击最大化；焦点态与最大化图标同步）；前端经 `web/src/desktop.js` 探测桌面壳（`window.__TAURI_INTERNALS__`）。关闭按钮沿用隐藏到托盘逻辑；边缘缩放与最大化贴靠由系统窗口过程处理。
+- **桌面端跳过营销首页**：桌面壳下路由 `/` 直接跳转 `/login`；浏览器部署形态保留产品首页。
+- **商店截图自动生成**：新增 `scripts/capture-store-screenshots.js`（`npm run screenshots`），以独立演示数据库 + 桌面模式本地服务 + 无头 Chromium / Edge（CDP）在 1920×1080 下截取登录页、应用门户、运行概览、账号管理、内网应用、系统设置 6 张截图到 `store/screenshots/`；演示数据经 REST API 与 SQL 播种（分类 / 应用 / 角色 / 账号 / 公告 / 策略 / 告警 / 日志）。
+- **Apache-2.0 开源合规资料**：新增 `LICENSE`（Apache License 2.0 全文，版权行 `Copyright 2026 查文文 (Zha Wenwen)`）、`NOTICE`、`THIRD-PARTY-NOTICES.md`（由 `scripts/generate-third-party-notices.js` / `npm run notices` 生成：后端 125、前端 93、Rust 400 个组件及内置 Node.js 运行时）；`package.json`、`server/package.json`、`web/package.json`、`src-tauri/Cargo.toml` 标注 `Apache-2.0` 与仓库信息，`tauri.conf.json` 补版权；绿色版 / 单文件版 / MSIX 发行包随附三个许可文件。
+- **隐私政策文档**：新增 `docs/PRIVACY.md`（中英双语，由原 HTML 版整理），公网地址 `https://github.com/qiaoyukeji/Zerobound/blob/main/docs/PRIVACY.md`，用于微软商店「隐私政策 URL」。
+
+### 变更
+- **去网页化界面收敛**：登录页移除渐变光晕与卡片入场动画，改为紧凑 392px 卡片；顶栏由 60px 毛玻璃改为 52px 纯色；应用卡片去掉上浮位移动画与错峰入场，收紧内边距与图标；管理后台布局 `height: 100%`、侧栏 logo 与顶栏 52px、内容区留白收紧；首屏骨架配色对齐品牌靛蓝。
+- **登录页精简**：移除开发者邮箱、服务端口行与「返回首页」（仅浏览器形态保留），页脚改为「禁止共享账号 · 离席请退出」+ 版本信息；不再请求 `/api/service-info`。
+- **应用门户精简**：顶栏仅保留品牌标识与名称（去掉分类副标题与版本文徽章），移除页脚服务端口 / 版本行。
+- **侧栏版本信息**：`VersionInfo` 页脚变体改为简短版 `vX.Y.Z · 版本类型 · Build 日期`（完整信息保留在 title 提示），避免窄侧栏折行拥挤。
+- **Tauri 运行时资源白名单**：`scripts/prepare-tauri-resources.js` 仅暂存 `server/src`、`server/package.json`、`server/node_modules`（排除 `.cache`，按 stamp 增量复用）、`web/dist` 与 `LICENSE` / `NOTICE` / `THIRD-PARTY-NOTICES.md`；旧内容重命名移入 `resources/.stale/`（不入包）。
+- **目录结构重组**：`ARCHITECTURE.md` / `DEPLOY.md` / `PROXY-SUPPORT.md` 移入 `docs/`；`资料/产品需求文档.txt` → `docs/PRD.md`，`资料/UI设计规范.html` → `docs/ui-guidelines.html`，`资料/二期功能说明.html` → `docs/phase2-features.html`，`资料/Tauri桌面版构建说明.md` → `docs/TAURI-DESKTOP.md`，`资料/微软商店提交材料.md` → `store/SUBMISSION.md`；`资料/代理改写测试页/` → `tests/proxy-rewrite-page/`；12 个后端测试脚本移入 `server/tests/` 并新增汇总入口 `server/tests/run-all.js`（`cd server && npm test`）；过程报告与 `.miora` 归档至 `.workbuddy/local-archive/`（不入库）。
+- **文档更新**：重写 `README.md`（界面预览、目录结构、文档导航、桌面与商店发布、许可证章节）与 `docs/TAURI-DESKTOP.md`；同步更新 `docs/ARCHITECTURE.md`、`docs/DEPLOY.md` 的路径与版本；`store/SUBMISSION.md` 更新至 v2.4.0（Apache-2.0 定稿条款、GitHub 隐私政策链接、6 张截图清单、What's new）。
+- **版本号统一升级至 2.4.0**：`package.json`、`server/package.json`、`web/package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`web/src/version.js` 同步；MSIX 四段版本 `2.4.0.0`。
+
+---
+
 ## [2.3.1] - 2026-12-17
 
 ### 修复

@@ -163,6 +163,9 @@
 
 html, body, #app { height: 100%; margin: 0; }
 
+/* 桌面客户端：为自绘标题栏（fixed，40px）预留顶部空间 */
+html.tauri-shell body { padding-top: 40px; }
+
 body {
   font-family: var(--font-sans);
   font-size: 14px;
@@ -220,68 +223,33 @@ html.reduce-motion *::after {
 .fade-slide-leave-to   { opacity: 0; transform: translateY(-4px); }
 
 /* ============================================================
-   登录页
+   登录页（桌面应用风格：纯色背景 + 紧凑卡片，无网页式渐变与页脚链接）
    ============================================================ */
 .login-page {
   position: relative;
-  min-height: 100vh;
+  min-height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--sp-6);
-  overflow: hidden;
   background: var(--bg-app);
 }
-/* 极简光晕：单一柔和径向氛围，非老式多彩渐变 */
-.login-page::before {
-  content: "";
-  position: absolute;
-  width: 900px; height: 900px;
-  top: -420px; left: -260px;
-  background: radial-gradient(circle, rgba(64, 98, 184, .13), transparent 62%);
-  pointer-events: none;
-}
-.login-page::after {
-  content: "";
-  position: absolute;
-  width: 760px; height: 760px;
-  bottom: -380px; right: -240px;
-  background: radial-gradient(circle, rgba(47, 143, 131, .10), transparent 62%);
-  pointer-events: none;
-}
-:root.dark .login-page::before { background: radial-gradient(circle, rgba(138, 165, 232, .10), transparent 62%); }
-:root.dark .login-page::after  { background: radial-gradient(circle, rgba(79, 194, 180, .07), transparent 62%); }
 
 .login-card {
   position: relative;
-  z-index: 1;
   width: 100%;
-  max-width: 408px;
+  max-width: 392px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 38px 36px 28px;
-  box-shadow: var(--shadow-3);
-  animation: card-in var(--dur-3) var(--ease-decelerate) both;
-}
-@keyframes card-in {
-  from { opacity: 0; transform: translateY(10px) scale(.99); }
-  to   { opacity: 1; transform: none; }
+  padding: 32px 32px 20px;
+  box-shadow: var(--shadow-2);
 }
 
-.login-brand { text-align: center; margin-bottom: 28px; }
-.login-brand .logo {
-  width: 52px; height: 52px; border-radius: 14px;
-  background: var(--brand-500);
-  color: var(--text-on-brand);
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 25px; margin-bottom: 14px;
-  box-shadow: 0 4px 12px rgba(64, 98, 184, .28);
-}
-.login-brand h1 { font-size: 20px; font-weight: 650; margin: 0 0 6px; letter-spacing: .2px; }
-.login-brand p { color: var(--text-tertiary); font-size: 13px; margin: 0; }
+.login-brand { text-align: center; margin-bottom: 22px; }
+.login-brand p { color: var(--text-tertiary); font-size: 12.5px; margin: 0; }
 
-.login-card .el-form-item { margin-bottom: 20px; }
+.login-card .el-form-item { margin-bottom: 18px; }
 .login-card .el-form-item__label { font-weight: 600; color: var(--text-secondary); }
 .login-card .el-input__wrapper { border-radius: var(--radius-sm); }
 
@@ -299,32 +267,30 @@ html.reduce-motion *::after {
 .captcha-img svg { display: block; height: 100%; width: 100%; }
 
 .login-card .el-button--primary {
-  height: 42px;
+  height: 40px;
   font-weight: 600;
   letter-spacing: 2px;
   border-radius: var(--radius-sm);
 }
-.login-footer { text-align: center; color: var(--text-tertiary); font-size: 12px; margin-top: 22px; }
+.login-footer { text-align: center; color: var(--text-tertiary); font-size: 12px; margin-top: 18px; }
 
 .login-tools {
-  position: absolute; top: 18px; right: 20px; z-index: 2;
-  display: flex; gap: 8px;
+  position: absolute; top: 14px; right: 16px; z-index: 2;
+  display: flex; gap: 4px; align-items: center;
 }
 
 /* ============================================================
    通用外壳：门户 / 后台 顶部栏
    ============================================================ */
 .topbar {
-  height: 60px;
-  background: color-mix(in srgb, var(--bg-surface) 88%, transparent);
-  backdrop-filter: blur(16px) saturate(1.4);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  height: 52px;
+  background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 var(--sp-6);
+  padding: 0 var(--sp-5);
   position: sticky; top: 0; z-index: 20;
 }
-.topbar .brand { display: flex; align-items: center; gap: 11px; font-size: 16px; font-weight: 650; }
+.topbar .brand { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; }
 .topbar .brand .mark {
   width: 32px; height: 32px; border-radius: 9px;
   background: var(--brand-500); color: var(--text-on-brand);
@@ -337,9 +303,9 @@ html.reduce-motion *::after {
 /* ============================================================
    员工门户
    ============================================================ */
-.portal-main { max-width: 1180px; margin: 0 auto; padding: 36px var(--sp-6) 64px; }
-.portal-title { font-size: 24px; font-weight: 650; margin: 0 0 6px; letter-spacing: -.2px; }
-.portal-subtitle { color: var(--text-secondary); font-size: 14px; margin: 0 0 30px; }
+.portal-main { max-width: 1240px; margin: 0 auto; padding: 22px var(--sp-6) 48px; }
+.portal-title { font-size: 19px; font-weight: 650; margin: 0 0 2px; letter-spacing: -.1px; }
+.portal-subtitle { color: var(--text-secondary); font-size: 13px; margin: 0 0 18px; }
 
 .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 16px; }
 
@@ -348,33 +314,32 @@ html.reduce-motion *::after {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 22px;
+  padding: 18px 20px;
   cursor: pointer;
-  box-shadow: var(--shadow-1);
-  transition: transform var(--dur-2) var(--ease-decelerate),
-              box-shadow var(--dur-2) var(--ease-standard),
-              border-color var(--dur-1) var(--ease-standard);
-  will-change: transform;
+  box-shadow: none;
+  transition: box-shadow var(--dur-2) var(--ease-standard),
+              border-color var(--dur-1) var(--ease-standard),
+              background var(--dur-1) var(--ease-standard);
 }
 .app-card:hover {
-  transform: translateY(-3px);
   box-shadow: var(--shadow-2);
   border-color: var(--brand-300);
+  background: var(--bg-surface);
 }
-.app-card:active { transform: translateY(-1px); }
+.app-card:active { background: var(--bg-hover); }
 .app-card .icon {
-  width: 44px; height: 44px; border-radius: 11px;
+  width: 40px; height: 40px; border-radius: 9px;
   background: var(--brand-50); color: var(--brand-600);
   display: flex; align-items: center; justify-content: center;
-  font-size: 21px; margin-bottom: 16px;
+  font-size: 19px; margin-bottom: 12px;
   transition: background var(--dur-1) var(--ease-standard);
 }
 .app-card:hover .icon { background: var(--brand-100); }
 .app-card .icon img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; padding: 4px; }
-.app-card h3 { margin: 0 0 8px; font-size: 15px; font-weight: 650; color: var(--text-primary); }
-.app-card p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; min-height: 42px; }
+.app-card h3 { margin: 0 0 6px; font-size: 14.5px; font-weight: 650; color: var(--text-primary); }
+.app-card p { margin: 0; color: var(--text-secondary); font-size: 12.5px; line-height: 1.55; min-height: 38px; }
 .app-card .open {
-  margin-top: 16px; color: var(--brand-500); font-size: 13px; font-weight: 600;
+  margin-top: 12px; color: var(--brand-500); font-size: 12.5px; font-weight: 600;
   display: inline-flex; align-items: center; gap: 4px;
 }
 .app-card .open .arrow { transition: transform var(--dur-1) var(--ease-standard); }
@@ -387,7 +352,7 @@ html.reduce-motion *::after {
 /* ============================================================
    管理后台布局
    ============================================================ */
-.admin-layout { height: 100vh; }
+.admin-layout { height: 100%; }
 .admin-sidebar {
   background: var(--bg-surface);
   border-right: 1px solid var(--border-subtle);
@@ -395,9 +360,9 @@ html.reduce-motion *::after {
   overflow-x: hidden;
 }
 .admin-sidebar .logo {
-  height: 60px; display: flex; align-items: center; gap: 10px;
-  padding: 0 18px; color: var(--text-primary);
-  font-size: 16px; font-weight: 650; white-space: nowrap;
+  height: 52px; display: flex; align-items: center; gap: 10px;
+  padding: 0 16px; color: var(--text-primary);
+  font-size: 14px; font-weight: 650; white-space: nowrap;
   border-bottom: 1px solid var(--border-subtle);
 }
 .admin-sidebar .logo .mark {
@@ -422,23 +387,23 @@ html.reduce-motion *::after {
 :root.dark .admin-sidebar .el-menu-item.is-active { color: var(--brand-500) !important; }
 
 .admin-header {
-  height: 60px;
+  height: 52px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 24px;
+  padding: 0 20px;
 }
 .admin-header .crumb { font-weight: 600; color: var(--text-primary); }
 .admin-content {
-  padding: 28px;
+  padding: 22px 24px;
   overflow-y: auto;
   background: var(--bg-app);
-  min-height: calc(100vh - 60px);
+  min-height: 0;
 }
 
 /* 页面通用 */
-.page-title { font-size: 21px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.2px; }
-.page-subtitle { color: var(--text-tertiary); font-size: 13px; margin: 0 0 24px; }
+.page-title { font-size: 19px; font-weight: 650; margin: 0 0 4px; letter-spacing: -.1px; }
+.page-subtitle { color: var(--text-tertiary); font-size: 13px; margin: 0 0 18px; }
 
 /* 统计卡片 */
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
@@ -580,11 +545,6 @@ html.reduce-motion *::after {
 .sk-icon { width: 44px; height: 44px; border-radius: 11px; margin-bottom: 18px; }
 .sk-line { height: 12px; margin-bottom: 10px; }
 .sk-line.w60 { width: 60%; } .sk-line.w90 { width: 90%; } .sk-line.w40 { width: 40%; }
-
-/* 应用卡片入场：轻微错峰，克制 */
-.app-card {
-  animation: card-in var(--dur-3) var(--ease-decelerate) both;
-}
 
 /* 登录页「打开应用」箭头图标垂直对齐 */
 .app-card .open .el-icon { vertical-align: -1px; margin-left: 2px; }

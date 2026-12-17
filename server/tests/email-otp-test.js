@@ -8,7 +8,7 @@
  *   3) 登录二次验证：密码通过后选择邮箱验证码 → 发送 → 校验 → 建立会话
  *   4) 安全项：限速（60 秒冷却 / 每小时上限）、验证码一次性、错误尝试上限、
  *      未登录/非管理员访问拒绝、非法邮箱拒绝
- * 运行：cd server && node email-otp-test.js
+ * 运行：cd server && node tests/email-otp-test.js
  */
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -23,7 +23,7 @@ const DB_PATH = path.join(os.tmpdir(), 'zt-emailotp-' + process.pid + '.db');
 process.env.DB_PATH = DB_PATH; // 让直接 require 的模块连到同一临时库
 
 const { DatabaseSync } = require('node:sqlite');
-const emailOtp = require('./src/email-otp');
+const emailOtp = require('../src/email-otp');
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -118,7 +118,7 @@ function wrongCode(code) {
 (async () => {
   const smtpServer = await startFakeSmtp(SMTP_PORT);
   const child = spawn(process.execPath, ['src/index.js'], {
-    cwd: __dirname,
+    cwd: path.join(__dirname, '..'),
     env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

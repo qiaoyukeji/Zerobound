@@ -2,7 +2,7 @@
 /**
  * 回归测试：应用地址规范化 + 按账号直接授权
  * 独立端口 + 临时数据库，不污染运行实例。
- * 运行：node grant-path-test.js
+ * 运行：node tests/grant-path-test.js
  */
 const { spawn } = require('node:child_process');
 const http = require('node:http');
@@ -62,7 +62,7 @@ let proc;
 async function main() {
   await new Promise((r) => target.listen(TARGET_PORT, '127.0.0.1', r));
   proc = spawn(process.execPath, ['src/index.js'], {
-    cwd: __dirname,
+    cwd: path.join(__dirname, '..'),
     env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB_PATH, CAPTCHA_MINUTES: '5' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -152,7 +152,7 @@ async function main() {
   proc.kill('SIGTERM');
   await waitMs(400);
   proc = spawn(process.execPath, ['src/index.js'], {
-    cwd: __dirname,
+    cwd: path.join(__dirname, '..'),
     env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB_PATH, CAPTCHA_MINUTES: '5' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

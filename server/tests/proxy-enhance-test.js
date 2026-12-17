@@ -1,7 +1,7 @@
 'use strict';
 /**
  * 代理增强回归测试：自定义 Header 规则 / 内层正向代理 / 应用图标字段
- * 运行：cd server && node proxy-enhance-test.js
+ * 运行：cd server && node tests/proxy-enhance-test.js
  * 使用独立端口与临时数据库，不影响运行中的实例。
  */
 const { spawn } = require('node:child_process');
@@ -86,7 +86,7 @@ async function main() {
     new Promise((r) => connectProxy.listen(CONNECT_PORT, '127.0.0.1', r)),
   ]);
   proc = spawn(process.execPath, ['src/index.js'], {
-    cwd: __dirname,
+    cwd: path.join(__dirname, '..'),
     env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB_PATH, SESSION_HOURS: '8' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

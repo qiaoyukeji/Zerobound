@@ -191,6 +191,31 @@ fn locate_resource_dir(app: &AppHandle) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("resources").join("app"))
 }
 
+/// 桌面端自绘标题栏的窗口控制命令（前端 TitleBar.vue 通过 IPC 调用）
+/// action: minimize（最小化）| toggle_maximize（最大化/还原）| close（关闭，隐藏到托盘）| start_dragging（按住标题栏拖动）
+#[tauri::command]
+fn win_control(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
+    match action.as_str() {
+        "minimize" => window.minimize().map_err(|e| e.to_string()),
+        "toggle_maximize" => {
+            if window.is_maximized().unwrap_or(false) {
+                window.unmaximize().map_err(|e| e.to_string())
+            } else {
+                window.maximize().map_err(|e| e.to_string())
+            }
+        }
+        "close" => window.close().map_err(|e| e.to_string()),
+        "start_dragging" => window.start_dragging().map_err(|e| e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// 查询主窗口是否处于最大化状态（自绘标题栏切换「最大化 / 还原」图标）
+#[tauri::command]
+fn win_state(window: tauri::WebviewWindow) -> bool {
+    window.is_maximized().unwrap_or(false)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 已有实例则唤醒它并退出，避免重复启动多个后端共用同一 SQLite 文件
@@ -200,6 +225,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .invoke_handler(tauri::generate_handler![win_control, win_state])
         // 关闭窗口时仅隐藏到系统托盘，托盘「退出」才真正结束程序
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -353,6 +379,10 @@ pub fn run() {
                             .min_inner_size(940.0, 620.0)
                             .center()
                             .resizable(true)
+                            // 无边框窗口 + 系统阴影：标题栏由前端 TitleBar.vue 自绘（更接近原生桌面应用）
+                            // 拖动、边缘缩放与最大化不遮挡任务栏由 tao/Windows 命中测试处理
+                            .decorations(false)
+                            .shadow(true)
                             .build()
                             {
                                 Ok(_) => {}

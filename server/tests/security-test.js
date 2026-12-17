@@ -9,7 +9,7 @@
  *   4) 重置密码后撤销既有会话
  *   5) JSON 解析错误不回显内部细节
  *   6) 设置接口不回传 SMTP 密码明文
- * 运行：cd server && node security-test.js
+ * 运行：cd server && node tests/security-test.js
  */
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -22,8 +22,8 @@ const DB_PATH = path.join(os.tmpdir(), 'zt-security-' + process.pid + '.db');
 process.env.DB_PATH = DB_PATH; // 让直接 require 的模块（mfa/db）连到同一个临时库
 
 const { DatabaseSync } = require('node:sqlite');
-const mfa = require('./src/mfa');
-const { csvCell } = require('./src/util');
+const mfa = require('../src/mfa');
+const { csvCell } = require('../src/util');
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -71,7 +71,7 @@ const cookieOf = (r) => (r.setCookie || '').split(';')[0];
 
   // ---------- 启动独立服务 ----------
   const child = spawn(process.execPath, ['src/index.js'], {
-    cwd: __dirname,
+    cwd: path.join(__dirname, '..'),
     env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

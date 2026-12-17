@@ -1,6 +1,6 @@
 # 零界零信任WebVPN · 技术栈与功能实现说明
 
-本文档面向开发者，说明系统架构、技术选型、各功能模块的实现原理与关键代码位置。与 [`README.md`](README.md)（产品介绍）和 [`DEPLOY.md`](DEPLOY.md)（部署）配套阅读。
+本文档面向开发者，说明系统架构、技术选型、各功能模块的实现原理与关键代码位置。与 [`README.md`](../README.md)（产品介绍）和 [`DEPLOY.md`](DEPLOY.md)（部署）配套阅读。
 
 ---
 
@@ -177,17 +177,19 @@
 | 文件 | 职责 |
 |---|---|
 | `main.js` | 应用入口；Element Plus 全量 + TDesign 按需注册；图标分别以原名 / `T` 前缀注册 |
-| `router.js` | 路由与鉴权守卫：未登录跳登录页并记录 redirect；非管理员拦截后台路由 |
+| `router.js` | 路由与鉴权守卫：未登录跳登录页并记录 redirect；非管理员拦截后台路由；桌面壳下根路径直接进入登录页 |
 | `api.js` | axios 封装，统一 baseURL、错误处理与会话失效跳转 |
+| `desktop.js` | 桌面壳（Tauri）探测 `window.__TAURI_INTERNALS__`，封装窗口控制命令 `win_control` / `win_state` |
+| `TitleBar.vue` | 桌面端自绘标题栏（仅桌面壳渲染）：拖动、双击最大化、最小化 / 最大化 / 关闭到托盘、服务状态指示 |
 | `theme.js` / `theme.css` | 主题初始化（防闪烁）、明暗令牌、Fluent 视觉规范 |
 | `tdesign.css` | TDesign → Fluent 令牌桥接，保证两套组件视觉一致 |
-| `version.js` / `VersionInfo.vue` | 品牌与版本信息（零界零信任WebVPN v2.1.0），左上角徽标 + 页脚完整信息 |
+| `version.js` / `VersionInfo.vue` | 品牌与版本信息（全站统一名称与版本常量），版本徽标 + 简短页脚（`vX.Y.Z · 版本类型 · Build 日期`） |
 | `BrandLogo.vue` | 统一品牌标识（mark / full 两种形态） |
 | `HelpTip.vue` | TDesign Tooltip 实现的字段说明提示，全站按钮/板块旁解释 |
 | `views/Login.vue` | **TDesign 示范页**：t-form / t-input / t-button / t-checkbox + 两步登录（密码 → MFA） |
 | `views/Portal.vue` | 员工应用橱窗，卡片式展示已授权应用 |
 | `views/Profile.vue` | 个人中心：改密、MFA 管理、可信设备、登录记录 |
-| `views/admin/*.vue` | 管理后台 8 个页面（概览、账号、角色、应用、日志、策略、告警、设置） |
+| `views/admin/*.vue` | 管理后台 10 个页面（概览、账号、角色、应用、分类、公告、日志、策略、告警、设置） |
 
 ---
 
@@ -198,11 +200,12 @@
   - **启动**：定位资源目录（可执行文件旁 `resources/app` 或 `app`）→ 解析 sidecar `node-server`（运行时为 `node-server.exe`）→ 以 `ZT_DESKTOP=1`、`ZT_RUNTIME_FILE`、`DB_PATH`、`STATIC_DIR` 启动 → 等待/轮询 `runtime.json` → 创建窗口加载 `http://127.0.0.1:<port>/login`。
   - **端口跟随**：后台线程每约 1.2 秒读取 `runtime.json`（同时监听 sidecar 退出事件），地址或端口变化时更新托盘状态并 `navigate` 主窗口；sidecar 退出后托盘状态变为「后端已停止」。
   - **托盘与窗口**：启用 `tray-icon` feature，托盘图标 tooltip 与禁用态状态项实时显示「启动中 / 运行中 host:port / 后端已停止」；菜单含「打开主窗口」「在浏览器中打开」「退出」；左键单击（抬起）/双击唤起窗口，关闭窗口事件 `prevent_close` 后隐藏到托盘，选择「退出」才真正结束进程与 sidecar。
-- `tauri.conf.json`：产品名「零界零信任WebVPN」，版本 `2.3.1`，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
-- 前端配合：`Login.vue` / `Portal.vue` 拉取 `/api/service-info` 展示当前地址与端口；`admin/Layout.vue` 顶栏服务胶囊展示 `host:port`；`admin/Settings.vue` 提供绑定 IP/端口配置并在切换后自动跳转新地址；`zt_device_id` 使用 Cookie（同主机名跨端口共享）。
-- `scripts/prepare-tauri-resources.js`：打包前把 `server/`、`web/dist/`、`package.json` 等拷贝到 `src-tauri/resources/app`。
+  - **无边框窗口与自绘标题栏**：主窗口以 `.decorations(false).shadow(true)` 创建（保留系统阴影、边缘缩放与最大化不遮挡任务栏），由前端 `TitleBar.vue` 自绘标题栏；Rust 侧注册 `win_control`（minimize / toggle_maximize / close / start_dragging）与 `win_state` 命令，供标题栏通过 IPC 调用。
+- `tauri.conf.json`：产品名「零界零信任WebVPN」，版本 `2.4.0`，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
+- 前端配合：桌面壳下根路径直接进入登录页，浏览器部署形态仍保留产品首页；`Login.vue` / `Portal.vue` 已移除端口、运行信息与开发者邮箱展示；`admin/Layout.vue` 顶栏服务胶囊展示 `host:port`；`admin/Settings.vue` 提供绑定 IP/端口配置并在切换后自动跳转新地址；`zt_device_id` 使用 Cookie（同主机名跨端口共享）。
+- `scripts/prepare-tauri-resources.js`：打包前按**白名单**把后端运行所需内容（`server/src`、`server/package.json`、`server/node_modules`）、`web/dist/` 与 `LICENSE`/`NOTICE`/`THIRD-PARTY-NOTICES.md` 同步到 `src-tauri/resources/app`；测试脚本、测试日志与 `data/` 不进入发行包。
 - `scripts/build-desktop.js`：一键脚本（环境自检 → 工具链安装 → 依赖 → 图标/前端构建 → 资源暂存 → Tauri 打包），内置国内镜像。
-- `scripts/build-portable.js`：生成绿色版目录（`ztportal.exe` + `node-server.exe` + `resources/app`），采用增量覆盖而非递归删除；`scripts/build-msix.js`：基于绿色版目录生成 `AppxManifest.xml`、`Assets` 图标与 `.msix` 包，支持 `--identity-name/--publisher/--display-name/--version/--layout-only`。
+- `scripts/build-portable.js`：生成绿色版目录（`ztportal.exe` + `node-server.exe` + `resources/app` + 许可文件）；`scripts/build-msix.js`：基于绿色版目录生成 `AppxManifest.xml`、`Assets` 图标与 `.msix` 包，支持 `--identity-name/--publisher/--display-name/--version/--layout-only`。
 
 ---
 
@@ -221,12 +224,12 @@
 
 ## 7. 测试
 
-`server/` 目录下 11 组端到端脚本，累计 270+ 断言全部通过：
+`server/tests/` 目录下 11 组端到端脚本（另含手动烟测 `smoke-test.js`），累计约 290 条断言全部通过：
 
 | 脚本 | 覆盖 |
 |---|---|
-| `smoke-test.js` | 基础健康检查与登录（14） |
-| `functional-test.js` | 账号/角色/应用 CRUD 与授权（28） |
+| `functional-test.js` | 账号/角色/应用 CRUD 与授权（29） |
+| `first-login-test.js` | 首次登录强制改密、默认凭据提示、重置密码强制改密（23） |
 | `phase2-test.js` | MFA/策略/水印/脱敏/SSO/告警（54） |
 | `https-test.js` | HTTPS 与强制跳转（23） |
 | `proxy-enhance-test.js` | Header 规则与内层代理（19） |
@@ -236,8 +239,9 @@
 | `security-test.js` | 会话失效、MFA 限次、重置密码后旧会话失效等（20） |
 | `email-otp-test.js` | SMTP 配置、邮箱绑定、验证码登录与限速（46） |
 | `service-test.js` | 监听地址/端口热切换、旧端口释放、非法值/占用拒绝、失败回滚、环境变量锁定（36） |
+| `smoke-test.js` | 基础健康检查与登录（需手动先启动服务） |
 
-运行方式：`cd server && node <脚本名>`（脚本会自行拉起独立子进程与临时数据库，无需手动先启动服务）。
+运行方式：`cd server && npm test`（总入口 `tests/run-all.js` 依次执行并汇总），或 `node tests/<脚本名>`。各脚本自行拉起独立子进程与临时数据库，无需手动先启动服务。
 
 ---
 

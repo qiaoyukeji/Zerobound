@@ -117,7 +117,7 @@ async function logout() {
 .admin-sidebar { display: flex; flex-direction: column; }
 .admin-sidebar .el-menu { flex: 1; overflow-y: auto; }
 .sidebar-footer { margin-top: auto; padding: 8px 0 4px; border-top: 1px solid var(--border-subtle, #eceff5); }
-.sidebar-footer :deep(.ver-footer) { padding: 8px 6px; font-size: 10px; flex-wrap: wrap; }
+.sidebar-footer :deep(.ver-footer) { padding: 8px 4px; font-size: 10px; gap: 4px; white-space: normal; flex-wrap: wrap; }
 .admin-header .left { display: flex; align-items: center; gap: 12px; }
 .admin-header .actions { display: flex; align-items: center; gap: 6px; }
 .collapse-btn {

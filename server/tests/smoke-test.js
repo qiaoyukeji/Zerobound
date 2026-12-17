@@ -2,7 +2,7 @@
 
 /**
  * 端到端冒烟测试：验证登录 → 授权 → 代理访问 → HTML 改写 → 审计日志
- * 运行方式：先启动 node src/index.js，再执行 node smoke-test.js
+ * 运行方式：先启动 node src/index.js，再执行 node tests/smoke-test.js
  */
 const http = require('node:http');
 const { DatabaseSync } = require('node:sqlite');

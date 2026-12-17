@@ -17,7 +17,7 @@
 ## 快速开始
 
 ```bash
-cd 资料/代理改写测试页
+cd tests/proxy-rewrite-page
 node server.js            # 默认 http://127.0.0.1:9000
 # 或指定端口：node server.js 9100
 ```

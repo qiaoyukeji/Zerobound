@@ -1,8 +1,10 @@
 [package]
 name = "ztportal"
-version = "2.3.1"
+version = "2.4.0"
 description = "零界零信任WebVPN应用门户桌面客户端"
-authors = ["WorkBuddy"]
+authors = ["查文文 <wenwenzha@outlook.com>"]
+license = "Apache-2.0"
+repository = "https://github.com/qiaoyukeji/Zerobound"
 edition = "2021"
 rust-version = "1.77.2"
 

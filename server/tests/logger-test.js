@@ -1,5 +1,5 @@
 'use strict';
-/** 分级日志与文件日志回归测试：cd server && node logger-test.js */
+/** 分级日志与文件日志回归测试：cd server && node tests/logger-test.js */
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -43,7 +43,7 @@ let proc;
 async function main() {
   fs.mkdirSync(LOG_DIR, { recursive: true });
   proc = spawn(process.execPath, ['src/index.js'], {
-    cwd: __dirname,
+    cwd: path.join(__dirname, '..'),
     env: {
       ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DB_PATH: DB_PATH,
       LOG_DIR, LOG_LEVEL: 'debug',
