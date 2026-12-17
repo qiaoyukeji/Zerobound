@@ -16,7 +16,16 @@
       <el-table :data="users" v-loading="loading" size="small" stripe>
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column prop="username" label="账号" width="130" />
-        <el-table-column prop="real_name" label="姓名" width="120" />
+        <el-table-column prop="real_name" label="姓名" width="110" />
+        <el-table-column label="邮箱" min-width="190">
+          <template #default="{ row }">
+            <template v-if="row.email">
+              <span>{{ row.email }}</span>
+              <el-tag v-if="row.emailMfa" size="small" type="success" style="margin-left:4px">验证码</el-tag>
+            </template>
+            <span v-else class="text-muted">未绑定</span>
+          </template>
+        </el-table-column>
         <el-table-column label="角色" min-width="160">
           <template #default="{ row }">
             <el-tag v-for="r in row.roles" :key="r.id" size="small" style="margin-right:4px">{{ r.name }}</el-tag>
@@ -73,6 +82,9 @@
         </el-form-item>
         <el-form-item label="姓名">
           <el-input v-model="form.realName" placeholder="真实姓名" />
+        </el-form-item>
+        <el-form-item label="邮箱">
+          <el-input v-model="form.email" placeholder="选填，用于接收登录验证码（管理员填写视为已验证）" />
         </el-form-item>
         <el-form-item label="角色">
           <el-select v-model="form.roleIds" multiple style="width:100%" placeholder="可多选">
@@ -168,7 +180,7 @@ const grantLoading = ref(false);
 const grantSaving = ref(false);
 const passwordHint = ref('密码至少 8 位，且包含 2 类字符');
 const defaultForm = {
-  id: 0, username: '', password: '', realName: '', roleIds: [], isAdmin: false, status: true,
+  id: 0, username: '', password: '', realName: '', email: '', roleIds: [], isAdmin: false, status: true,
   forceMfa: false, accountType: 'permanent', validFrom: '', validUntil: '',
 };
 const form = reactive({ ...defaultForm });
@@ -197,6 +209,7 @@ function edit(row) {
   Object.assign(form, {
     ...defaultForm,
     id: row.id, username: row.username, password: '', realName: row.real_name,
+    email: row.email || '',
     roleIds: row.roles.map((r) => r.id), isAdmin: row.isAdmin, status: row.status === 1,
     forceMfa: Boolean(row.forceMfa), accountType: row.account_type || 'permanent',
     validFrom: row.valid_from ? new Date(row.valid_from * 1000).toISOString().slice(0, 10) : '',
@@ -214,13 +227,13 @@ async function save() {
     };
     if (editing.value) {
       await api.admin.updateUser(form.id, {
-        realName: form.realName, roleIds: form.roleIds,
+        realName: form.realName, email: form.email, roleIds: form.roleIds,
         isAdmin: form.isAdmin, status: form.status ? 1 : 0, ...extra,
       });
     } else {
       await api.admin.createUser({
         username: form.username, password: form.password, realName: form.realName,
-        roleIds: form.roleIds, isAdmin: form.isAdmin, ...extra,
+        email: form.email, roleIds: form.roleIds, isAdmin: form.isAdmin, ...extra,
       });
     }
     ElMessage.success('保存成功');

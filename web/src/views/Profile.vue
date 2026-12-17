@@ -49,6 +49,61 @@
           </template>
         </el-card>
 
+        <!-- 邮箱与验证码 -->
+        <el-card shadow="never" class="mfa-card">
+          <template #header>
+            <div class="card-head">
+              <span><el-icon><Message /></el-icon> 邮箱验证码</span>
+              <el-tag :type="emailInfo.verified ? 'success' : 'info'" size="small">{{ emailInfo.verified ? '已绑定' : '未绑定' }}</el-tag>
+            </div>
+          </template>
+
+          <el-alert v-if="!emailInfo.smtpReady" type="info" :closable="false" show-icon style="margin-bottom:14px"
+            title="管理员尚未配置 SMTP 邮件服务，暂无法发送邮箱验证码。" />
+
+          <template v-if="emailInfo.verified && !emailForm.editing">
+            <el-descriptions :column="2" border size="small" class="mfa-status">
+              <el-descriptions-item label="已绑定邮箱">{{ emailInfo.email }}</el-descriptions-item>
+              <el-descriptions-item label="登录二次验证">
+                <el-switch v-model="emailInfo.emailMfa" :disabled="!emailInfo.smtpReady || !emailInfo.loginEnabled || togglingEmailMfa"
+                  @change="toggleEmailMfa" />
+                <span class="text-muted" style="margin-left:8px">{{ emailInfo.emailMfa ? '已开启' : '未开启' }}</span>
+              </el-descriptions-item>
+            </el-descriptions>
+            <p class="mfa-desc" style="margin-top:12px">
+              开启后，登录二次验证时可直接选择「邮箱验证码」，系统会向该邮箱发送 6 位验证码（10 分钟内有效、仅可使用一次），无需安装验证器 App。
+            </p>
+            <div class="mfa-actions">
+              <el-button size="small" :disabled="!emailInfo.smtpReady" @click="startEditEmail">更换邮箱</el-button>
+              <el-button size="small" type="danger" plain @click="unbindEmail">解绑邮箱</el-button>
+            </div>
+          </template>
+
+          <template v-else>
+            <p class="mfa-desc">
+              {{ emailInfo.verified ? '更换邮箱需重新验证，原邮箱的登录验证码将立即失效。' : '绑定并验证邮箱后，可用于接收登录二次验证码，作为验证器之外的第二验证方式。' }}
+            </p>
+            <el-form :model="emailForm" label-width="90px" style="max-width:520px">
+              <el-form-item label="邮箱地址">
+                <div class="email-row">
+                  <el-input v-model="emailForm.email" placeholder="name@example.com" :disabled="!emailInfo.smtpReady" />
+                  <el-button type="primary" plain :disabled="!emailInfo.smtpReady || emailCooldown > 0" :loading="sendingBind" @click="sendBindCode">
+                    {{ emailCooldown > 0 ? `${emailCooldown}s 后重发` : '发送验证码' }}
+                  </el-button>
+                </div>
+              </el-form-item>
+              <el-form-item label="邮箱验证码">
+                <el-input v-model="emailForm.code" maxlength="6" placeholder="6 位验证码" style="max-width:220px"
+                  @input="emailForm.code = emailForm.code.replace(/\D/g, '')" />
+              </el-form-item>
+              <el-form-item>
+                <el-button type="primary" :loading="savingBind" :disabled="!emailForm.code" @click="confirmBindEmail">确认绑定</el-button>
+                <el-button v-if="emailInfo.verified" @click="emailForm.editing = false">取消</el-button>
+              </el-form-item>
+            </el-form>
+          </template>
+        </el-card>
+
         <!-- 修改密码 -->
         <el-card shadow="never" style="margin-bottom:20px">
           <template #header>修改登录密码</template>
@@ -134,9 +189,9 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, nextTick } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import { User } from '@element-plus/icons-vue';
+import { User, Message } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ThemeSwitcher from '../components/ThemeSwitcher.vue';
 import BrandLogo from '../components/BrandLogo.vue';
@@ -160,19 +215,34 @@ const recoveryCodes = ref([]);
 const disableVisible = ref(false);
 const disable = reactive({ password: '', code: '' });
 
+// 邮箱与验证码
+const emailInfo = reactive({ email: '', verified: false, emailMfa: false, smtpReady: false, loginEnabled: false });
+const emailForm = reactive({ email: '', code: '', editing: false });
+const emailCooldown = ref(0);
+const sendingBind = ref(false);
+const savingBind = ref(false);
+const togglingEmailMfa = ref(false);
+let emailTimer = null;
+
 function fmt(ts) {
   return ts ? new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false }) : '-';
 }
 
 async function load() {
   try {
-    const [logData, mfaData, sessionData] = await Promise.all([
-      api.myLoginLogs({ limit: 20 }), api.myMfa(), api.session(),
+    const [logData, mfaData, sessionData, emailData] = await Promise.all([
+      api.myLoginLogs({ limit: 20 }), api.myMfa(), api.session(), api.myEmail(),
     ]);
     logs.value = logData.logs;
     mfa.enabled = mfaData.enabled;
     mfa.forceMfa = mfaData.forceMfa;
     mfa.devices = mfaData.devices || [];
+    emailInfo.email = emailData.email || '';
+    emailInfo.verified = Boolean(emailData.verified);
+    emailInfo.emailMfa = Boolean(emailData.emailMfa);
+    emailInfo.smtpReady = Boolean(emailData.smtpReady);
+    emailInfo.loginEnabled = Boolean(emailData.loginEnabled);
+    if (!emailForm.editing) emailForm.email = emailInfo.email;
     const rules = sessionData.settings?.passwordRules;
     if (rules) {
       passwordHint.value = `密码至少 ${rules.minLen} 位${rules.minClasses ? `，且包含 ${rules.minClasses} 类字符（小写/大写/数字/符号）` : '（未限制字符类别）'}`;
@@ -300,6 +370,79 @@ async function savePassword() {
   }
 }
 
+// ---------- 邮箱与验证码 ----------
+function startEditEmail() {
+  emailForm.editing = true;
+  emailForm.email = '';
+  emailForm.code = '';
+  emailCooldown.value = 0;
+  clearInterval(emailTimer);
+}
+
+function startBindCooldown(seconds) {
+  emailCooldown.value = seconds;
+  clearInterval(emailTimer);
+  emailTimer = setInterval(() => {
+    emailCooldown.value -= 1;
+    if (emailCooldown.value <= 0) {
+      emailCooldown.value = 0;
+      clearInterval(emailTimer);
+    }
+  }, 1000);
+}
+
+async function sendBindCode() {
+  if (!emailForm.email) { ElMessage.warning('请输入邮箱地址'); return; }
+  sendingBind.value = true;
+  try {
+    const res = await api.sendBindEmail({ email: emailForm.email });
+    ElMessage.success(`验证码已发送至 ${res.maskedEmail || emailForm.email}`);
+    startBindCooldown(Number(res.cooldown) || 60);
+  } catch { /* 错误提示由请求拦截器统一弹出 */ } finally {
+    sendingBind.value = false;
+  }
+}
+
+async function confirmBindEmail() {
+  if (!/^\d{6}$/.test(emailForm.code)) { ElMessage.warning('请输入 6 位邮箱验证码'); return; }
+  savingBind.value = true;
+  try {
+    await api.verifyBindEmail({ code: emailForm.code });
+    ElMessage.success('邮箱绑定成功，已开启邮箱验证码登录');
+    emailForm.editing = false;
+    emailForm.code = '';
+    emailCooldown.value = 0;
+    clearInterval(emailTimer);
+    await load();
+  } catch { /* 错误提示由请求拦截器统一弹出 */ } finally {
+    savingBind.value = false;
+  }
+}
+
+async function toggleEmailMfa(enabled) {
+  togglingEmailMfa.value = true;
+  try {
+    await api.setEmailMfa({ enabled });
+    ElMessage.success(enabled ? '已开启邮箱验证码登录' : '已关闭邮箱验证码登录');
+  } catch {
+    emailInfo.emailMfa = !enabled; // 失败回滚开关状态
+  } finally {
+    togglingEmailMfa.value = false;
+  }
+}
+
+async function unbindEmail() {
+  try {
+    await ElMessageBox.confirm('解绑后将无法使用该邮箱接收登录验证码，确认解绑？', '解绑邮箱', { type: 'warning' });
+    await api.removeEmail();
+    ElMessage.success('邮箱已解绑');
+    emailForm.editing = false;
+    await load();
+  } catch { /* 取消或失败 */ }
+}
+
+onBeforeUnmount(() => clearInterval(emailTimer));
+
 async function logout() {
   await api.logout();
   clearSessionCache();
@@ -315,6 +458,8 @@ onMounted(load);
 .mfa-desc { color: var(--text-secondary, #6b7280); font-size: 13px; line-height: 1.7; margin: 0 0 14px; }
 .mfa-status { margin-bottom: 14px; }
 .mfa-actions { display: flex; gap: 8px; }
+.email-row { display: flex; gap: 10px; width: 100%; align-items: center; }
+.email-row .el-button { flex: none; white-space: nowrap; }
 .device-list { margin-top: 16px; border-top: 1px solid var(--border, #e5e7eb); padding-top: 12px; }
 .device-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
 .device-row { display: flex; align-items: center; gap: 12px; font-size: 12px; padding: 6px 0; color: var(--text-secondary, #6b7280); }

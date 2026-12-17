@@ -146,9 +146,9 @@
                 <el-input v-model="form.alertWebhook" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." />
               </el-form-item>
 
-              <el-divider content-position="left">邮件通知（SMTP，可选）</el-divider>
+              <el-divider content-position="left">邮件服务（SMTP）与验证码</el-divider>
               <el-form-item label="告警收件邮箱">
-                <el-input v-model="form.alertEmail" placeholder="admin@example.com，留空则不发邮件" />
+                <el-input v-model="form.alertEmail" placeholder="admin@example.com，留空则不发告警邮件" />
               </el-form-item>
               <el-form-item label="SMTP 服务器">
                 <el-input v-model="form.smtpHost" placeholder="smtp.example.com" />
@@ -158,16 +158,23 @@
                 <el-switch v-model="form.smtpSecure" style="margin-left:12px" active-text="SSL/TLS" />
               </el-form-item>
               <el-form-item label="SMTP 账号">
-                <el-input v-model="form.smtpUser" />
+                <el-input v-model="form.smtpUser" placeholder="通常为完整邮箱地址" />
               </el-form-item>
               <el-form-item label="SMTP 密码">
-                <el-input v-model="form.smtpPass" type="password" show-password />
+                <el-input v-model="form.smtpPass" type="password" show-password
+                  :placeholder="smtpPassConfigured ? '已配置，留空表示不修改' : '邮箱授权码 / SMTP 密码'" />
               </el-form-item>
               <el-form-item label="发件人">
                 <el-input v-model="form.smtpFrom" placeholder="留空则使用 SMTP 账号" />
               </el-form-item>
+              <el-form-item label="邮箱验证码登录">
+                <el-switch v-model="form.emailOtpLogin" />
+                <span class="text-muted" style="margin-left:10px">允许已绑定邮箱的用户在登录时使用邮箱验证码作为二次验证（需先保存 SMTP 配置）</span>
+              </el-form-item>
               <el-form-item>
                 <el-button :icon="Bell" :loading="testing" @click="testNotify">发送测试告警</el-button>
+                <el-button :icon="Message" :loading="mailTesting" @click="testMail">发送测试邮件</el-button>
+                <span class="text-muted" style="margin-left:10px">测试邮件发往上方「告警收件邮箱」，也可在弹出的输入框中临时指定</span>
               </el-form-item>
             </el-form>
           </el-tab-pane>
@@ -187,13 +194,15 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue';
-import { ElMessage } from 'element-plus';
-import { Bell, Lock } from '@element-plus/icons-vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { Bell, Lock, Message } from '@element-plus/icons-vue';
 import { api } from '../../api';
 
 const loading = ref(true);
 const saving = ref(false);
 const testing = ref(false);
+const mailTesting = ref(false);
+const smtpPassConfigured = ref(false);
 const tlsSaving = ref(false);
 const tlsCert = ref('');
 const tlsKey = ref('');
@@ -209,6 +218,7 @@ const form = reactive({
   alertLoginFailMin: 3, alertHighFreq: 120,
   alertWebhook: '', alertWebhookType: 'wecom', alertEmail: '',
   smtpHost: '', smtpPort: 465, smtpSecure: true, smtpUser: '', smtpPass: '', smtpFrom: '',
+  emailOtpLogin: true,
   forceHttps: false, publicOrigin: '',
   noticeEnabled: true, noticeItems: '',
 });
@@ -232,9 +242,11 @@ async function load() {
       smtpHost: s.smtpHost || '', smtpPort: Number(s.smtpPort) || 465,
       smtpSecure: s.smtpSecure !== '0', smtpUser: s.smtpUser || '',
       smtpPass: '', smtpFrom: s.smtpFrom || '',
+      emailOtpLogin: s.emailOtpLogin !== '0',
       forceHttps: s.forceHttps === '1', publicOrigin: s.publicOrigin || '',
       noticeEnabled: s.noticeEnabled !== '0', noticeItems: s.noticeItems || '',
     });
+    smtpPassConfigured.value = Boolean(s.smtpPassConfigured);
     tlsCertConfigured.value = Boolean(s.tlsCertConfigured);
     tlsKeyConfigured.value = Boolean(s.tlsKeyConfigured);
     tlsEnvConfigured.value = Boolean(s.tlsEnvConfigured);
@@ -258,7 +270,7 @@ async function save() {
       alertEmail: form.alertEmail,
       smtpHost: form.smtpHost, smtpPort: form.smtpPort,
       smtpSecure: form.smtpSecure ? '1' : '0', smtpUser: form.smtpUser,
-      smtpFrom: form.smtpFrom,
+      smtpFrom: form.smtpFrom, emailOtpLogin: form.emailOtpLogin ? '1' : '0',
       forceHttps: form.forceHttps ? '1' : '0', publicOrigin: form.publicOrigin,
       noticeEnabled: form.noticeEnabled ? '1' : '0', noticeItems: form.noticeItems,
       ...(form.smtpPass ? { smtpPass: form.smtpPass } : {}),
@@ -304,6 +316,24 @@ async function testNotify() {
     if (data.sent) ElMessage.success('测试告警通知已发送');
     else ElMessage.warning('已生成告警记录，但未配置有效通知通道');
   } catch { /* ignore */ } finally { testing.value = false; }
+}
+
+/** 发送 SMTP 测试邮件：默认发往告警收件邮箱，可在弹窗中临时修改 */
+async function testMail() {
+  let to = form.alertEmail || '';
+  try {
+    const { value } = await ElMessageBox.prompt(
+      '测试邮件将发送到以下邮箱（留空则使用当前「告警收件邮箱」）。请先保存 SMTP 配置再测试。',
+      '发送测试邮件',
+      { inputValue: to, inputPlaceholder: 'name@example.com', confirmButtonText: '发送', cancelButtonText: '取消' },
+    );
+    to = String(value || '').trim();
+  } catch { return; } // 用户取消
+  mailTesting.value = true;
+  try {
+    const res = await api.admin.testMail(to);
+    ElMessage.success(`测试邮件已发送至 ${res.to}`);
+  } catch { /* 错误提示由请求拦截器统一弹出 */ } finally { mailTesting.value = false; }
 }
 
 onMounted(load);

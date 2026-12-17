@@ -36,19 +36,47 @@
         <t-button type="submit" theme="primary" size="large" block :loading="loading">登 录</t-button>
       </t-form>
 
-      <!-- 第二步：MFA 二次验证（TDesign 表单组件） -->
+      <!-- 第二步：MFA 二次验证（TDesign 表单组件）：支持验证器动态口令与邮箱验证码两种方式 -->
       <t-form v-else :data="mfaForm" label-align="top" @submit="verifyMfa">
         <div class="mfa-hint">
           <TCheckCircleFilledIcon />
           <span>{{ mfaReason || '请输入验证器中的 6 位动态口令' }}</span>
         </div>
-        <t-form-item label="动态口令" name="code">
-          <t-input
-            v-model="mfaForm.code" class="otp-input" size="large" :maxlength="6"
-            placeholder="6 位动态口令"
-            @change="mfaForm.code = mfaForm.code.replace(/\D/g, '')" />
-        </t-form-item>
-        <div class="mfa-tip">也可输入恢复码（含短横线）</div>
+
+        <!-- 方式切换：仅在账号同时具备 TOTP 与邮箱验证码时显示 -->
+        <div v-if="mfaMethods.totp && mfaMethods.email" class="mfa-switch">
+          <button type="button" class="switch-item" :class="{ active: mfaMode === 'totp' }" @click="useMode('totp')">验证器动态口令</button>
+          <button type="button" class="switch-item" :class="{ active: mfaMode === 'email' }" @click="useMode('email')">邮箱验证码</button>
+        </div>
+
+        <template v-if="mfaMode === 'totp'">
+          <t-form-item label="动态口令" name="code">
+            <t-input
+              v-model="mfaForm.code" class="otp-input" size="large" :maxlength="6"
+              placeholder="6 位动态口令"
+              @change="mfaForm.code = mfaForm.code.replace(/\D/g, '')" />
+          </t-form-item>
+          <div class="mfa-tip">也可输入恢复码（含短横线）</div>
+        </template>
+
+        <template v-else>
+          <div class="email-tip">验证码将发送至 <b>{{ maskedEmail || '已绑定邮箱' }}</b>，10 分钟内有效、仅可使用一次。</div>
+          <t-form-item label="邮箱验证码" name="code">
+            <div class="email-code-row">
+              <t-input
+                v-model="mfaForm.code" class="otp-input" size="large" :maxlength="6"
+                placeholder="6 位邮箱验证码"
+                @change="mfaForm.code = mfaForm.code.replace(/\D/g, '')" />
+              <t-button
+                variant="outline" size="large" class="send-code-btn"
+                :disabled="mailCooldown > 0" :loading="sendingMail" @click="sendLoginEmailCode">
+                {{ mailCooldown > 0 ? `${mailCooldown}s 后重发` : (mailSent ? '重新发送' : '发送验证码') }}
+              </t-button>
+            </div>
+          </t-form-item>
+          <div class="mfa-tip">未收到请检查垃圾邮件，或点击重新发送</div>
+        </template>
+
         <t-checkbox v-model="mfaForm.trustDevice" class="trust-check">信任此设备 30 天内免二次验证</t-checkbox>
         <t-button type="submit" theme="primary" size="large" block :loading="loading" style="margin-top:14px">验 证 并 登 录</t-button>
         <t-button variant="text" block style="margin-top:4px" @click="backToPassword">返回重新登录</t-button>
@@ -61,7 +89,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { MessagePlugin } from 'tdesign-vue-next';
 // TDesign 通知统一封装：与 Element Plus 的 ElMessage 保持一致的调用手感
@@ -88,6 +116,14 @@ const mfaToken = ref('');
 const mfaReason = ref('');
 const form = reactive({ username: '', password: '', captchaText: '' });
 const mfaForm = reactive({ code: '', trustDevice: false });
+// 二次验证可用方式：totp=验证器动态口令，email=邮箱验证码
+const mfaMethods = reactive({ totp: true, email: false });
+const mfaMode = ref('totp');
+const maskedEmail = ref('');
+const sendingMail = ref(false);
+const mailSent = ref(false);
+const mailCooldown = ref(0);
+let cooldownTimer = null;
 
 function deviceId() {
   let id = localStorage.getItem('zt_device_id');
@@ -133,7 +169,16 @@ async function submit() {
       mfaToken.value = res.mfaToken;
       mfaReason.value = res.mfaReason || '';
       mfaForm.code = '';
+      mfaForm.trustDevice = false;
+      mfaMethods.totp = res.mfaMethods ? Boolean(res.mfaMethods.totp) : true;
+      mfaMethods.email = Boolean(res.mfaMethods?.email);
+      maskedEmail.value = res.maskedEmail || '';
+      mfaMode.value = mfaMethods.totp ? 'totp' : 'email';
+      mailSent.value = false;
+      mailCooldown.value = 0;
       ElMessage.info('需要进行二次验证');
+      // 账号仅开启邮箱验证码时，直接发送验证码，省去一次点击
+      if (mfaMode.value === 'email') sendLoginEmailCode();
       return;
     }
     afterLogin(res);
@@ -146,10 +191,16 @@ async function submit() {
 }
 
 async function verifyMfa() {
-  if (!mfaForm.code) { ElMessage.warning('请输入动态口令或恢复码'); return; }
+  if (!mfaForm.code) {
+    ElMessage.warning(mfaMode.value === 'email' ? '请输入邮箱验证码' : '请输入动态口令或恢复码');
+    return;
+  }
   loading.value = true;
   try {
-    const res = await api.loginMfa({ mfaToken: mfaToken.value, code: mfaForm.code, trustDevice: mfaForm.trustDevice });
+    const payload = { mfaToken: mfaToken.value, code: mfaForm.code, trustDevice: mfaForm.trustDevice };
+    const res = mfaMode.value === 'email'
+      ? await api.loginMfaEmailVerify(payload)
+      : await api.loginMfa(payload);
     afterLogin(res);
   } catch {
     mfaForm.code = '';
@@ -158,11 +209,51 @@ async function verifyMfa() {
   }
 }
 
+/** 切换二次验证方式；切到邮箱验证码且尚未发送时自动触发发送 */
+function useMode(mode) {
+  if (mfaMode.value === mode) return;
+  mfaMode.value = mode;
+  mfaForm.code = '';
+  if (mode === 'email' && !mailSent.value && mailCooldown.value === 0) sendLoginEmailCode();
+}
+
+/** 发送邮箱二次验证码（发送按钮自带 60 秒倒计时，服务端另有冷却与每小时上限） */
+async function sendLoginEmailCode() {
+  if (sendingMail.value || mailCooldown.value > 0 || !mfaToken.value) return;
+  sendingMail.value = true;
+  try {
+    const res = await api.loginMfaEmailSend({ mfaToken: mfaToken.value });
+    mailSent.value = true;
+    if (res.maskedEmail) maskedEmail.value = res.maskedEmail;
+    startCooldown(Number(res.cooldown) || 60);
+    ElMessage.success(`验证码已发送至 ${maskedEmail.value}`);
+  } catch { /* 错误提示由请求拦截器统一弹出 */ } finally {
+    sendingMail.value = false;
+  }
+}
+
+function startCooldown(seconds) {
+  mailCooldown.value = seconds;
+  clearInterval(cooldownTimer);
+  cooldownTimer = setInterval(() => {
+    mailCooldown.value -= 1;
+    if (mailCooldown.value <= 0) {
+      mailCooldown.value = 0;
+      clearInterval(cooldownTimer);
+    }
+  }, 1000);
+}
+
 function backToPassword() {
   step.value = 'password';
   mfaForm.code = '';
+  mailSent.value = false;
+  mailCooldown.value = 0;
+  clearInterval(cooldownTimer);
   loadCaptcha();
 }
+
+onBeforeUnmount(() => clearInterval(cooldownTimer));
 
 onMounted(async () => {
   await loadCaptcha();
@@ -195,6 +286,28 @@ onMounted(async () => {
   border-radius: var(--radius-sm, 6px); font-size: 13px; line-height: 1.5;
 }
 .mfa-tip { font-size: 12px; color: var(--text-secondary, #6b7280); margin-top: -10px; margin-bottom: 12px; }
+/* 二次验证方式切换（验证器动态口令 / 邮箱验证码） */
+.mfa-switch {
+  display: flex; gap: 6px; padding: 4px; margin-bottom: 14px;
+  background: var(--bg-surface-2, #f3f4f6); border-radius: var(--radius-sm, 8px);
+}
+.switch-item {
+  flex: 1; border: none; background: transparent; cursor: pointer; padding: 8px 10px;
+  border-radius: var(--radius-sm, 6px); font-size: 13px; color: var(--text-secondary, #6b7280);
+  transition: background var(--dur-1, 0.15s) ease, color var(--dur-1, 0.15s) ease;
+}
+.switch-item.active {
+  background: var(--bg-surface, #fff); color: var(--brand-600, #4f46e5); font-weight: 600;
+  box-shadow: var(--shadow-1, 0 1px 2px rgba(0, 0, 0, 0.08));
+}
+.email-tip {
+  font-size: 12px; line-height: 1.6; color: var(--text-secondary, #6b7280);
+  background: var(--bg-surface-2, #f3f4f6); padding: 8px 10px; border-radius: var(--radius-sm, 6px);
+  margin-bottom: 12px; word-break: break-all;
+}
+.email-code-row { display: flex; gap: 10px; width: 100%; align-items: center; }
+.email-code-row .otp-input { flex: 1; min-width: 0; }
+.send-code-btn { flex: none; white-space: nowrap; }
 .trust-check { font-size: 13px; }
 .otp-input :deep(input) { letter-spacing: 6px; font-size: 20px; text-align: center; font-variant-numeric: tabular-nums; }
 .login-brand { display: flex; flex-direction: column; align-items: center; gap: 10px; }

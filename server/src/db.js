@@ -204,6 +204,20 @@ CREATE TABLE IF NOT EXISTS trusted_devices (
 );
 CREATE INDEX IF NOT EXISTS idx_trusted_device ON trusted_devices(user_id, device_id);
 
+-- 邮箱验证码：绑定邮箱 / 登录二次验证。验证码仅存 SHA-256 摘要，一次性使用并限制尝试次数
+CREATE TABLE IF NOT EXISTS email_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  purpose TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  consumed INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_email_codes_user ON email_codes(user_id, purpose, created_at);
+
 -- 访问策略：主体(用户/角色/全体) × 资源(全局/应用) × 条件(时段/IP/星期) → 动作
 CREATE TABLE IF NOT EXISTS policies (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -265,6 +279,10 @@ addColumnIfMissing('users', 'last_device', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'totp_last_step', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('sessions', 'mfa_required', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('mfa_pending', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
+// 邮箱验证码：绑定邮箱（email_verified=1 表示已验证）与「登录时使用邮箱验证码」(email_mfa)
+addColumnIfMissing('users', 'email', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('users', 'email_verified', 'INTEGER NOT NULL DEFAULT 0');
+addColumnIfMissing('users', 'email_mfa', 'INTEGER NOT NULL DEFAULT 0');
 
 addColumnIfMissing('apps', 'watermark_enabled', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('apps', 'mask_sensitive', 'INTEGER NOT NULL DEFAULT 0');
@@ -325,6 +343,8 @@ const defaultSettings = {
   smtp_user: '',
   smtp_pass: '',
   smtp_from: '',
+  // 邮箱验证码登录二次验证开关（依赖 SMTP 配置；'1' 允许，'0' 关闭）
+  email_otp_login: '1',
   // 传输安全：强制 HTTPS 跳转与后台证书/域名配置
   force_https: '0',
   public_origin: '',
@@ -398,6 +418,7 @@ function cleanExpired() {
   const now = nowSec();
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
   db.prepare('DELETE FROM mfa_pending WHERE expires_at < ?').run(now);
+  db.prepare('DELETE FROM email_codes WHERE expires_at < ?').run(now);
   db.prepare('DELETE FROM trusted_devices WHERE expires_at < ?').run(now);
   const retentionDays = Number.parseInt(getSetting('log_retention_days') || '180', 10);
   const cutoff = now - retentionDays * 86400;

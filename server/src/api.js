@@ -21,6 +21,7 @@ const {
   createMfaPending, getMfaPending, consumeMfaPending, recordMfaPendingFailure, verifyCode, hashCode,
 } = require('./mfa');
 const { evaluate, validatePolicy, ipInWhitelist } = require('./policy');
+const emailOtp = require('./email-otp');
 const alert = require('./alert');
 const { normalizeProxyUrl, isForbiddenHeader } = require('./proxy-agent');
 const { configure, readRuntimeLogs, clearRuntimeLogs } = require('./logger');
@@ -167,13 +168,22 @@ router.post('/login', (req, res) => {
 
   // 是否需要 MFA 二次验证
   const reason = mfaReasonFor(user, ip, device, decision.action === 'require_mfa');
-  if (reason && user.totp_enabled && !isTrustedDevice(user.id, device)) {
-    const pending = createMfaPending(user, ip, ua, device, reason);
-    return ok(res, { needMfa: true, mfaToken: pending, mfaReason: reason });
-  }
-  // 强制 MFA 但用户未绑定 → 建立受限会话：仅允许访问个人中心完成 MFA 绑定，
-  // 禁止访问管理后台与内网应用（服务端强制，而非只依赖前端提示）
-  if (reason && !user.totp_enabled) {
+  // 可用的二次因子：TOTP 验证器 / 邮箱验证码（需已绑定邮箱并开启开关，且后台 SMTP 可用）
+  const totpReady = Boolean(user.totp_enabled);
+  const emailReady = emailOtp.loginEmailEnabled() && emailOtp.userEmailMfaReady(user);
+  if (reason && (totpReady || emailReady)) {
+    if (!isTrustedDevice(user.id, device)) {
+      const pending = createMfaPending(user, ip, ua, device, reason);
+      return ok(res, {
+        needMfa: true, mfaToken: pending, mfaReason: reason,
+        mfaMethods: { totp: totpReady, email: emailReady },
+        maskedEmail: emailReady ? emailOtp.maskEmail(user.email) : '',
+      });
+    }
+    // 可信设备且在有效期内：直接完成登录
+  } else if (reason && !totpReady && !emailReady) {
+    // 强制 MFA 但用户未绑定任何二次因子 → 建立受限会话：仅允许访问个人中心完成 MFA 绑定，
+    // 禁止访问管理后台与内网应用（服务端强制，而非只依赖前端提示）
     const token = completeLogin(user, ip, ua, device, { mfaRequired: true });
     setSessionCookie(res, token);
     return ok(res, { user: publicUser(user), mfaEnrollmentRequired: true, mfaReason: reason });
@@ -184,9 +194,59 @@ router.post('/login', (req, res) => {
   ok(res, { user: publicUser(user) });
 });
 
+/**
+ * 发送邮箱二次验证码（登录流程第二步）。
+ * 需要有效的 mfaToken（密码已验证通过），且账号已绑定邮箱并开启「登录时使用邮箱验证码」。
+ */
+router.post('/login/mfa/email/send', async (req, res) => {
+  const pending = getMfaPending(req.body?.mfaToken);
+  if (!pending) return fail(res, 400, '二次验证已过期，请重新登录');
+  if (Number(pending.attempts || 0) >= 5) {
+    consumeMfaPending(req.body?.mfaToken);
+    return fail(res, 429, '验证码错误次数过多，请重新登录');
+  }
+  const user = db.prepare('SELECT id, username, email, email_verified, email_mfa FROM users WHERE id = ?').get(pending.user_id);
+  if (!emailOtp.userEmailMfaReady(user)) return fail(res, 400, '该账号未启用邮箱验证码验证');
+  if (!emailOtp.loginEmailEnabled()) return fail(res, 400, '管理员尚未开启邮箱验证码登录');
+  const result = await emailOtp.issueEmailCode({
+    userId: user.id, email: user.email, purpose: 'login', username: user.username, scene: '登录二次验证',
+  });
+  if (!result.ok) return fail(res, result.retryAfter ? 429 : 400, result.error);
+  ok(res, {
+    sent: true, maskedEmail: emailOtp.maskEmail(user.email),
+    cooldown: result.cooldown, expiresIn: result.expiresIn,
+  });
+});
+
+/** 校验邮箱二次验证码，通过后建立正式会话（与 TOTP 校验后的处理一致） */
+router.post('/login/mfa/email/verify', (req, res) => {
+  const { mfaToken, code, trustDevice: wantTrust } = req.body || {};
+  const pending = getMfaPending(mfaToken);
+  if (!pending) return fail(res, 400, '二次验证已过期，请重新登录');
+  if (Number(pending.attempts || 0) >= 5) {
+    consumeMfaPending(mfaToken);
+    return fail(res, 429, '验证码错误次数过多，请重新登录');
+  }
+  const checked = emailOtp.verifyEmailCode(pending.user_id, 'login', code);
+  if (!checked.ok) {
+    recordMfaPendingFailure(mfaToken, 5);
+    alert.raise({ type: 'mfa_failed', severity: 'warning', title: '二次验证失败',
+      detail: `账号 ${pending.username} 邮箱验证码验证失败：${checked.error}`, username: pending.username, ip: pending.ip });
+    return fail(res, 400, checked.error);
+  }
+  consumeMfaPending(mfaToken);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(pending.user_id);
+  if (!user || user.status !== 1) return fail(res, 403, '账号状态异常');
+  // 注意：解构时不能把字段命名为 trustDevice，否则会遮蔽同名导入函数
+  if (wantTrust) trustDevice(user.id, pending.device_id, pending.ip, pending.ua);
+  const token = completeLogin(user, pending.ip, pending.ua, pending.device_id);
+  setSessionCookie(res, token);
+  ok(res, { user: publicUser(user), mfaMethod: 'email' });
+});
+
 /** MFA 二次验证：校验 TOTP 或恢复码，通过后建立正式会话 */
 router.post('/login/mfa', (req, res) => {
-  const { mfaToken, code, trustDevice } = req.body || {};
+  const { mfaToken, code, trustDevice: wantTrust } = req.body || {};
   const pending = getMfaPending(mfaToken);
   if (!pending) return fail(res, 400, '二次验证已过期，请重新登录');
   // 防止对 6 位动态码做暴力尝试：同一 pending 最多允许 5 次失败，超限销毁并需重新登录
@@ -204,7 +264,8 @@ router.post('/login/mfa', (req, res) => {
   consumeMfaPending(mfaToken);
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(pending.user_id);
   if (!user || user.status !== 1) return fail(res, 403, '账号状态异常');
-  if (trustDevice) trustDevice(user.id, pending.device_id, pending.ip, pending.ua);
+  // 注意：解构时不能把字段命名为 trustDevice，否则会遮蔽同名导入函数
+  if (wantTrust) trustDevice(user.id, pending.device_id, pending.ip, pending.ua);
   const token = completeLogin(user, pending.ip, pending.ua, pending.device_id);
   setSessionCookie(res, token);
   ok(res, { user: publicUser(user), mfaMethod: result.method });
@@ -422,6 +483,74 @@ router.delete('/my/mfa/devices/:id', (req, res) => {
   ok(res);
 });
 
+// ---------- 员工侧邮箱与验证码自助管理 ----------
+
+/** 当前账号邮箱状态：绑定情况、是否开启邮箱验证码登录、SMTP 是否就绪 */
+router.get('/my/email', (req, res) => {
+  const user = db.prepare('SELECT email, email_verified, email_mfa FROM users WHERE id = ?').get(req.user.id) || {};
+  ok(res, {
+    email: user.email || '',
+    verified: Boolean(user.email_verified),
+    emailMfa: Boolean(user.email_mfa),
+    smtpReady: emailOtp.smtpReady(),
+    loginEnabled: emailOtp.loginEmailEnabled(),
+    cooldown: emailOtp.RESEND_COOLDOWN_SEC,
+  });
+});
+
+/** 发送邮箱绑定验证码：校验格式与占用后向目标邮箱发送 6 位验证码 */
+router.post('/my/email/send', async (req, res) => {
+  const email = emailOtp.normalizeEmail(req.body?.email);
+  if (!email) return fail(res, 400, '请输入正确的邮箱地址');
+  if (!emailOtp.smtpReady()) return fail(res, 400, '管理员尚未配置 SMTP 邮件服务，暂无法发送验证码');
+  const used = db.prepare('SELECT 1 FROM users WHERE email = ? AND id != ? AND email_verified = 1 LIMIT 1').get(email, req.user.id);
+  if (used) return fail(res, 400, '该邮箱已被其他账号绑定');
+  const result = await emailOtp.issueEmailCode({
+    userId: req.user.id, email, purpose: 'bind', username: req.user.username, scene: '绑定邮箱',
+  });
+  if (!result.ok) return fail(res, result.retryAfter ? 429 : 400, result.error);
+  ok(res, { sent: true, maskedEmail: emailOtp.maskEmail(email), cooldown: result.cooldown, expiresIn: result.expiresIn });
+});
+
+/** 校验绑定验证码：通过后写入邮箱并标记已验证，默认开启邮箱验证码登录 */
+router.post('/my/email/verify', (req, res) => {
+  const checked = emailOtp.verifyEmailCode(req.user.id, 'bind', req.body?.code);
+  if (!checked.ok) return fail(res, 400, checked.error);
+  const email = checked.email;
+  if (db.prepare('SELECT 1 FROM users WHERE email = ? AND id != ? AND email_verified = 1 LIMIT 1').get(email, req.user.id)) {
+    return fail(res, 400, '该邮箱已被其他账号绑定');
+  }
+  db.prepare('UPDATE users SET email = ?, email_verified = 1, email_mfa = 1 WHERE id = ?').run(email, req.user.id);
+  // 更换邮箱后，此前发往旧邮箱的登录验证码立即作废
+  emailOtp.invalidateCodes(req.user.id, 'login');
+  ok(res, { email, verified: true, emailMfa: true });
+});
+
+/** 开启 / 关闭「登录时使用邮箱验证码」 */
+router.post('/my/email/mfa', (req, res) => {
+  const enabled = Boolean(req.body?.enabled);
+  const user = db.prepare('SELECT email, email_verified, email_mfa, totp_enabled, force_mfa FROM users WHERE id = ?').get(req.user.id);
+  if (!user || !user.email || !user.email_verified) return fail(res, 400, '请先绑定并验证邮箱');
+  // 系统强制双因素且尚未绑定验证器时，不允许关闭邮箱验证码（否则将失去第二因子）
+  if (!enabled && !user.totp_enabled && (getSetting('mfa_mode') === 'required' || user.force_mfa)) {
+    return fail(res, 400, '系统已强制启用双因素认证，请先绑定验证器后再关闭邮箱验证码');
+  }
+  db.prepare('UPDATE users SET email_mfa = ? WHERE id = ?').run(enabled ? 1 : 0, req.user.id);
+  ok(res, { emailMfa: enabled });
+});
+
+/** 解绑邮箱：清除邮箱与登录开关，并作废所有未使用验证码 */
+router.delete('/my/email', (req, res) => {
+  const user = db.prepare('SELECT email, email_mfa, totp_enabled, force_mfa FROM users WHERE id = ?').get(req.user.id);
+  if (!user || !user.email) return fail(res, 400, '尚未绑定邮箱');
+  if (!user.totp_enabled && (getSetting('mfa_mode') === 'required' || user.force_mfa)) {
+    return fail(res, 400, '系统已强制启用双因素认证，请先绑定验证器后再解绑邮箱');
+  }
+  db.prepare("UPDATE users SET email = '', email_verified = 0, email_mfa = 0 WHERE id = ?").run(req.user.id);
+  emailOtp.invalidateCodes(req.user.id);
+  ok(res);
+});
+
 // ==================== 管理侧 ====================
 
 router.use('/admin', requireAdmin);
@@ -442,10 +571,19 @@ router.get('/admin/overview', (req, res) => {
   });
 });
 
+/** 管理员录入邮箱时校验：允许留空；非空必须是合法邮箱（转小写） */
+function adminEmail(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return { ok: true, value: '' };
+  const email = emailOtp.normalizeEmail(raw);
+  return email ? { ok: true, value: email } : { ok: false };
+}
+
 function listUsers() {
   const rows = db.prepare(`
     SELECT id, username, real_name, status, is_admin, failed_attempts, locked_until, created_at,
-      totp_enabled, force_mfa, account_type, valid_from, valid_until, last_ip
+      totp_enabled, force_mfa, account_type, valid_from, valid_until, last_ip,
+      email, email_verified, email_mfa
     FROM users ORDER BY id
   `).all();
   return rows.map((u) => ({
@@ -453,6 +591,8 @@ function listUsers() {
     isAdmin: Boolean(u.is_admin),
     totpEnabled: Boolean(u.totp_enabled),
     forceMfa: Boolean(u.force_mfa),
+    emailVerified: Boolean(u.email_verified),
+    emailMfa: Boolean(u.email_mfa),
     locked: u.locked_until > nowSec(),
     accountExpired: u.account_type === 'temporary' && u.valid_until && nowSec() > u.valid_until,
     roles: db.prepare(`
@@ -484,14 +624,21 @@ router.post('/admin/users', (req, res) => {
   if (issue) return fail(res, 400, issue);
   const window = accountWindow(req.body || {});
   if (!window) return fail(res, 400, '临时账号有效期起止时间不合法');
+  const emailChecked = adminEmail(req.body?.email);
+  if (!emailChecked.ok) return fail(res, 400, '邮箱地址格式不正确');
+  const email = emailChecked.value;
+  if (email && db.prepare('SELECT 1 FROM users WHERE email = ? AND email_verified = 1 LIMIT 1').get(email)) {
+    return fail(res, 400, '该邮箱已被其他账号绑定');
+  }
 
   const create = transaction(() => {
     const info = db.prepare(`
       INSERT INTO users (username, password_hash, real_name, status, is_admin, force_mfa,
-        account_type, valid_from, valid_until, created_at)
-      VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+        account_type, valid_from, valid_until, created_at, email, email_verified)
+      VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(name, hashPassword(pwd), safeStr(realName, 50), isAdmin ? 1 : 0,
-      forceMfa ? 1 : 0, window.accountType, window.validFrom, window.validUntil, nowSec());
+      forceMfa ? 1 : 0, window.accountType, window.validFrom, window.validUntil, nowSec(),
+      email, email ? 1 : 0);
     const uid = Number(info.lastInsertRowid);
     for (const rid of Array.isArray(roleIds) ? roleIds : []) {
       db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)').run(uid, safeInt(rid));
@@ -511,6 +658,18 @@ router.put('/admin/users/:id', (req, res) => {
 
   const window = accountWindow(body);
   if (!window) return fail(res, 400, '临时账号有效期起止时间不合法');
+  // 管理员可代设 / 修改邮箱；邮箱变更视为已验证（由管理员担保），清空则同时关闭邮箱验证码登录
+  let nextEmail;
+  if (body.email !== undefined) {
+    const checked = adminEmail(body.email);
+    if (!checked.ok) return fail(res, 400, '邮箱地址格式不正确');
+    nextEmail = checked.value;
+    if (nextEmail && nextEmail !== String(target.email || '')) {
+      if (db.prepare('SELECT 1 FROM users WHERE email = ? AND id != ? AND email_verified = 1 LIMIT 1').get(nextEmail, id)) {
+        return fail(res, 400, '该邮箱已被其他账号绑定');
+      }
+    }
+  }
 
   transaction(() => {
     db.prepare(`UPDATE users SET real_name = ?, status = ?, is_admin = ?, force_mfa = ?,
@@ -522,6 +681,12 @@ router.put('/admin/users/:id', (req, res) => {
       window.accountType, window.validFrom, window.validUntil,
       id,
     );
+    if (nextEmail !== undefined) {
+      db.prepare('UPDATE users SET email = ?, email_verified = ?, email_mfa = ? WHERE id = ?').run(
+        nextEmail, nextEmail ? 1 : 0, nextEmail ? target.email_mfa : 0, id,
+      );
+      if (nextEmail !== String(target.email || '')) emailOtp.invalidateCodes(id);
+    }
     if (Array.isArray(body.roleIds)) {
       db.prepare('DELETE FROM user_roles WHERE user_id = ?').run(id);
       const ins = db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)');
@@ -577,10 +742,12 @@ router.post('/admin/users/import', (req, res) => {
       if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(name)) {
         skipped += 1; skippedDetails.push(`第 ${line} 行「${name}」：账号已存在`); continue;
       }
+      const emailChecked = adminEmail(item.email);
+      const email = emailChecked.ok ? emailChecked.value : '';
       const info = db.prepare(`
-        INSERT INTO users (username, password_hash, real_name, status, is_admin, created_at)
-        VALUES (?, ?, ?, 1, 0, ?)
-      `).run(name, hashPassword(pwd), safeStr(item.realName, 50), nowSec());
+        INSERT INTO users (username, password_hash, real_name, status, is_admin, created_at, email, email_verified)
+        VALUES (?, ?, ?, 1, 0, ?, ?, ?)
+      `).run(name, hashPassword(pwd), safeStr(item.realName, 50), nowSec(), email, email ? 1 : 0);
       const uid = Number(info.lastInsertRowid);
       const requestedRoles = Array.isArray(item.roles) ? item.roles : [];
       const unmatched = [];
@@ -1105,6 +1272,7 @@ const SETTING_MAP = {
   smtpUser: 'smtp_user',
   smtpPass: 'smtp_pass',
   smtpFrom: 'smtp_from',
+  emailOtpLogin: 'email_otp_login',
   forceHttps: 'force_https',
   publicOrigin: 'public_origin',
   noticeEnabled: 'notice_enabled',
@@ -1136,6 +1304,7 @@ const SETTING_RULES = {
   smtpUser: { type: 'str', min: 0, max: 200 },
   smtpPass: { type: 'str', min: 0, max: 200 },
   smtpFrom: { type: 'str', min: 0, max: 200 },
+  emailOtpLogin: { type: 'enum', values: ['0', '1'] },
   forceHttps: { type: 'enum', values: ['0', '1'] },
   publicOrigin: { type: 'str', min: 0, max: 253 },
   noticeEnabled: { type: 'enum', values: ['0', '1'] },
@@ -1222,6 +1391,17 @@ router.put('/admin/settings', (req, res) => {
     logger.info('settings', `运行日志配置已更新：level=${getSetting('log_level')}, file=${getSetting('file_log_enabled')}`);
   }
   ok(res);
+});
+
+/** 发送 SMTP 测试邮件：用于验证后台邮件配置是否可用（不影响告警与验证码发送） */
+router.post('/admin/settings/test-mail', async (req, res) => {
+  // 显式传了收件人就必须合法；未传（空）才回退到告警收件邮箱
+  const raw = String(req.body?.to ?? '').trim();
+  const to = raw ? emailOtp.normalizeEmail(raw) : emailOtp.normalizeEmail(getSetting('alert_email'));
+  if (!to) return fail(res, 400, '请填写有效的测试收件邮箱');
+  const result = await emailOtp.sendTestMail(to);
+  if (!result.ok) return fail(res, 400, result.error);
+  ok(res, { to });
 });
 
 // ==================== 二期：访问策略管理 ====================
@@ -1348,6 +1528,7 @@ router.post('/admin/users/:id/reset-mfa', (req, res) => {
   db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(id);
   db.prepare('DELETE FROM trusted_devices WHERE user_id = ?').run(id);
   db.prepare('DELETE FROM mfa_pending WHERE user_id = ?').run(id);
+  emailOtp.invalidateCodes(id, 'login');
   ok(res);
 });
 

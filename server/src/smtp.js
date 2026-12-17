@@ -1,7 +1,7 @@
 'use strict';
 /**
  * 零依赖 SMTP 邮件客户端（基于 net / tls），支持 SSL(465) 与 STARTTLS(587)、AUTH LOGIN。
- * 用于告警邮件通知，避免依赖 nodemailer 等第三方包。
+ * 用于告警通知与用户邮箱验证码发送，避免依赖 nodemailer 等第三方包。
  */
 const net = require('node:net');
 const tls = require('node:tls');
@@ -47,11 +47,14 @@ function createSession(socket, timeoutMs = 10000) {
     return new Promise((resolve, reject) => {
       if (closed) return reject(new Error('SMTP 会话已关闭'));
       waiters.push({ lines: [], resolve: (r) => (r.code === expected ? resolve(r) : reject(new Error(`期望 ${expected}，收到 ${r.code}`))), reject });
+      // 若响应已先到达并滞留在 buffer（如连接建立时的 220 问候语），立即尝试匹配
+      drain();
     });
   }
   function writeRaw(data) { socket.write(data); }
-  function command(cmd, expectCode = 250) {
-    const p = expectCode(expectCode);
+  // 注意：参数不能命名为 expectCode，否则会遮蔽同名内部函数导致 "expectCode is not a function"
+  function command(cmd, expected = 250) {
+    const p = expectCode(expected);
     writeRaw(cmd + '\r\n');
     return p;
   }
@@ -74,7 +77,7 @@ function createSession(socket, timeoutMs = 10000) {
 
 /**
  * 发送邮件。
- * @param {object} cfg {host, port, secure, user, pass, from, to, subject, text}
+ * @param {object} cfg {host, port, secure, user, pass, from, to, subject, text, fromName, timeout}
  */
 async function sendMail(cfg) {
   const port = Number(cfg.port) || (cfg.secure ? 465 : 587);
@@ -91,6 +94,8 @@ async function sendMail(cfg) {
   });
 
   let s = createSession(socket, cfg.timeout || 10000);
+  // 先消费服务端连接建立后的 220 问候语，再发 EHLO
+  await s.expectCode(220);
   await s.command('EHLO localhost', 250);
   if (!cfg.secure) {
     // 尝试 STARTTLS（失败则继续明文，本地测试 SMTP 可能不支持）
@@ -111,7 +116,7 @@ async function sendMail(cfg) {
   const date = new Date().toUTCString();
   const subject = '=?UTF-8?B?' + b64(cfg.subject || '') + '?=';
   const lines = [
-    `From: =?UTF-8?B?${b64('零界零信任WebVPN告警')}?= <${from}>`,
+    `From: =?UTF-8?B?${b64(cfg.fromName || '零界零信任WebVPN')}?= <${from}>`,
     `To: ${recipients.join(', ')}`,
     `Subject: ${subject}`,
     `Date: ${date}`,

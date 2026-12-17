@@ -42,6 +42,9 @@ export const api = {
   captcha: () => http.get('/captcha'),
   login: (data) => http.post('/login', data),
   loginMfa: (data) => http.post('/login/mfa', data),
+  // 邮箱验证码二次验证：发送 / 校验
+  loginMfaEmailSend: (data) => http.post('/login/mfa/email/send', data),
+  loginMfaEmailVerify: (data) => http.post('/login/mfa/email/verify', data),
   logout: () => http.post('/logout'),
   session: () => http.get('/session'),
   myApps: () => http.get('/my/apps'),
@@ -58,6 +61,13 @@ export const api = {
   mfaRecoveryCodes: () => http.get('/my/mfa/recovery-codes'),
   mfaRegenerateCodes: (data) => http.post('/my/mfa/recovery-codes/regenerate', data),
   mfaRemoveDevice: (id) => http.delete(`/my/mfa/devices/${id}`),
+
+  // 邮箱绑定与邮箱验证码登录开关
+  myEmail: () => http.get('/my/email'),
+  sendBindEmail: (data) => http.post('/my/email/send', data),
+  verifyBindEmail: (data) => http.post('/my/email/verify', data),
+  setEmailMfa: (data) => http.post('/my/email/mfa', data),
+  removeEmail: () => http.delete('/my/email'),
 
   admin: {
     overview: () => http.get('/admin/overview'),
@@ -96,6 +106,7 @@ export const api = {
     clearRuntimeLogs: () => http.delete('/admin/logs/runtime'),
     settings: () => http.get('/admin/settings'),
     saveSettings: (data) => http.put('/admin/settings', data),
+    testMail: (to) => http.post('/admin/settings/test-mail', { to }),
     // 传输安全：TLS 证书
     saveTls: (cert, key) => http.put('/admin/settings/tls', { cert, key }),
     clearTls: () => http.delete('/admin/settings/tls'),

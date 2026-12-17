@@ -77,6 +77,7 @@ function getSessionUser(req) {
   const row = db.prepare(`
     SELECT u.id, u.username, u.real_name, u.is_admin, u.status,
       u.account_type, u.valid_from, u.valid_until, u.totp_enabled, u.force_mfa,
+      u.email, u.email_verified, u.email_mfa,
       s.expires_at, s.mfa_required
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token = ? AND s.expires_at > ? AND u.status = 1
@@ -180,7 +181,9 @@ function mfaReasonFor(user, ip, deviceId, policyForce) {
   if (policyForce) return '访问策略要求二次验证';
   if (getSetting('mfa_mode') === 'required') return '系统已强制启用双因素认证';
   if (user.force_mfa) return '管理员要求该账号启用双因素认证';
-  if (user.totp_enabled) {
+  // 已绑定 TOTP 或已开启邮箱验证码（且已验证邮箱）的账号，在未信任设备上登录需二次验证
+  const hasEmailMfa = Boolean(user.email && Number(user.email_verified) && Number(user.email_mfa));
+  if (user.totp_enabled || hasEmailMfa) {
     if (!isTrustedDevice(user.id, deviceId)) return '已启用双因素认证';
   }
   return '';

@@ -115,6 +115,14 @@
 - 可信设备：`trusted_devices` 表，30 天有效期，登录时可勾选免除二次验证。
 - 二维码由 `qrcode.js`（零依赖）生成 SVG，供前端直接渲染。
 
+### 3.5.1 邮箱验证码 — `server/src/email-otp.js`
+
+- 依赖后台 SMTP 配置（`smtp_host/smtp_user/smtp_pass`），与 TOTP 并列作为登录第二因子，也可用于个人中心绑定邮箱时的归属校验。
+- `email_codes` 表仅存 SHA-256 摘要：`purpose` 区分 `bind`（绑定邮箱）与 `login`（登录二次验证）。
+- 安全参数：10 分钟有效、一次性消费（`UPDATE ... WHERE consumed = 0` 原子更新，防并发重复使用）、同一验证码最多 5 次错误尝试、60 秒重发冷却 + 每小时 5 条上限、`timingSafeEqual` 比较摘要。
+- 账号字段：`users.email`、`email_verified`（是否已验证）、`email_mfa`（用户是否开启邮箱验证码登录）；后台 `email_otp_login` 为总开关。
+- 接口：登录流程 `POST /api/login/mfa/email/send|verify`（需有效 `mfaToken`）；个人中心 `GET/POST/DELETE /api/my/email*`；后台 `POST /api/admin/settings/test-mail` 验证 SMTP 配置。
+
 ### 3.6 访问策略引擎 — `server/src/policy.js`
 
 - 模型：主体（全体/用户/角色）× 资源（全局/应用）× 条件（星期、时段、源 IP CIDR）× 动作（deny / require_mfa / allow）。
