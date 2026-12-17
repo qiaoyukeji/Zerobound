@@ -10,10 +10,15 @@
  *
  * 说明：
  *   - 微软商店 MSIX 路线由微软认证后免费重签，无需自购代码签名证书；
- *   - 提交前必须把 Partner Center 预留应用后得到的 Identity Name / Publisher 传入本脚本：
+ *   - 提交前必须把 Partner Center 预留应用后得到的 Identity Name / Publisher 传入本脚本。
+ *     推荐在项目根目录创建 `msix.identity.json`（参考 `msix.identity.example.json`，已 gitignore）：
+ *       { "identityName": "...", "publisher": "CN=...", "publisherDisplayName": "...",
+ *         "displayName": "零界零信任WebVPN", "version": "2.2.2.0" }
+ *     或直接传命令行参数（优先级高于配置文件，改名默认值会被忽略）：
  *       node scripts/build-msix.js --identity-name=12345Publisher.ZeroTrustPortal \
  *         --publisher="CN=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" \
  *         --publisher-display-name="你的发布者显示名" --display-name="零界零信任WebVPN"
+ *     也可用 `--config=相对路径` 指定其他配置文件。
  *   - 未安装 Windows 10 SDK（无 makeappx.exe）时仍会生成 layout 与 AppxManifest.xml，
  *     安装 SDK 或设置环境变量 MAKEAPPX 后重跑即可打包。
  *   - 真正的「解压即运行」入口是绿色版 zip / 单文件 EXE；MSIX 是商店的免向导静默注册包。
@@ -50,15 +55,34 @@ function xmlEscape(s) {
   return String(s).replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
 }
 
-const VERSION = arg('version', appxVersion(PKG.version));
-const IDENTITY_NAME = arg('identity-name', 'ZeroBound.DevPortal');
-const PUBLISHER = arg('publisher', 'CN=ZeroBoundDev');
-const DISPLAY_NAME = arg('display-name', '零界零信任WebVPN');
-const PUBLISHER_DISPLAY_NAME = arg('publisher-display-name', '零界 Zerobound');
+/** 读取身份配置：优先 --config 指定文件，否则项目根目录 msix.identity.json（可选） */
+function readIdentityConfig() {
+  const custom = arg('config', '');
+  const file = custom ? path.resolve(ROOT, custom) : path.join(ROOT, 'msix.identity.json');
+  if (!fs.existsSync(file)) {
+    if (custom) fail(`--config 指定的身份配置文件不存在: ${file}`);
+    return {};
+  }
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('顶层需为 JSON 对象');
+    return raw;
+  } catch (e) {
+    fail(`身份配置文件解析失败（${file}）：${e.message}`);
+  }
+}
+
+const IDENTITY_CONFIG = readIdentityConfig();
+const VERSION = arg('version', IDENTITY_CONFIG.version || appxVersion(PKG.version));
+const IDENTITY_NAME = arg('identity-name', IDENTITY_CONFIG.identityName || 'ZeroBound.DevPortal');
+const PUBLISHER = arg('publisher', IDENTITY_CONFIG.publisher || 'CN=ZeroBoundDev');
+const DISPLAY_NAME = arg('display-name', IDENTITY_CONFIG.displayName || '零界零信任WebVPN');
+const PUBLISHER_DISPLAY_NAME = arg('publisher-display-name', IDENTITY_CONFIG.publisherDisplayName || '零界零信任WebVPN');
 const IS_DEFAULT_IDENTITY = IDENTITY_NAME === 'ZeroBound.DevPortal' || PUBLISHER === 'CN=ZeroBoundDev';
 const SKIP_PACK = ARGS.includes('--layout-only');
 
 if (!/^\d+\.\d+\.\d+\.\d+$/.test(VERSION)) fail(`--version 需为四段数字（如 2.2.0.0），当前：${VERSION}`);
+if (!IDENTITY_NAME || /\s/.test(IDENTITY_NAME)) fail('--identity-name 不能为空且不能含空白字符（形如 12345Publisher.ZeroTrustPortal）');
 if (!/^CN=.+/.test(PUBLISHER)) fail('--publisher 需为证书主题格式，例如 CN=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx');
 
 function copyDir(src, dest) {
@@ -223,9 +247,11 @@ function main() {
     '',
     '二、提交步骤',
     '  1. 在 Partner Center 预留应用名称，记下产品标识（Identity Name / Publisher）；',
-    '  2. 重新执行本脚本并传入真实参数：',
-    '       node scripts/build-msix.js --identity-name=<Name> --publisher="CN=<Publisher>" \\',
-    '         --publisher-display-name="<发布者显示名>" --display-name="零界零信任WebVPN"',
+    '  2. 在项目根目录创建 msix.identity.json（格式见 msix.identity.example.json）填入：',
+    '       { "identityName": "' + IDENTITY_NAME + '", "publisher": "' + PUBLISHER + '",',
+    '         "publisherDisplayName": "你的发布者显示名", "displayName": "零界零信任WebVPN",',
+    '         "version": "' + VERSION + '" }',
+    '     保存后执行 npm run build:msix（也可继续用命令行参数 --identity-name/--publisher 等，命令行优先）；',
     '  3. 在 Partner Center 新建提交：选择「MSIX 或 Appx 包」→ 上传 dist-msix/' + msixName + '；',
     '     （无需自购代码签名证书，微软认证后免费重签；本机侧载测试才需要测试证书签名）',
     '  4. 填写隐私政策 URL、截图、年龄分级（IARC，无用户生成内容）、加密使用与数据收集说明；',

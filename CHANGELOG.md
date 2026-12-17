@@ -11,7 +11,7 @@
 - **开放服务信息接口**：新增匿名只读 `GET /api/service-info` 与管理员 `GET /api/admin/service-info`（含环境变量锁定状态、可选项列表）。
 - **桌面端托盘状态与单实例**：Tauri 启用 `tray-icon`，托盘图标与菜单实时显示服务状态（启动中 / 运行中地址与端口 / 后端已停止），左键单击或双击唤起主窗口，右键菜单提供「打开主窗口」「在浏览器中打开」「退出」；关闭窗口默认隐藏到托盘。新增基于回环占位端口（47831）的单实例保护，重复启动会直接唤起已有窗口。
 - **桌面端端口跟随**：桌面端不再传随机 `PORT`，默认绑定 `127.0.0.1:18080`（端口被占时自动顺延），sidecar 写出 `runtime.json`，主程序轮询并在后台热改端口/地址时自动导航窗口到新地址。
-- **绿色版修复与 MSIX 打包**：修复绿色版 sidecar 文件名（`node-server.exe`）导致 Tauri 找不到内嵌后端的问题；新增 `scripts/build-msix.js` + `scripts/msix-assets.ps1`，可按 MSIX / 微软商店要求生成 `dist-msix/` 布局与 `.msix` 包（占位身份可演练，`--identity-name`/`--publisher` 替换为 Partner Center 真实值即可提交），交付形态保持绿色免安装、下载即运行。
+- **绿色版修复与 MSIX 打包**：修复绿色版 sidecar 文件名（`node-server.exe`）导致 Tauri 找不到内嵌后端的问题；新增 `scripts/build-msix.js` + `scripts/msix-assets.ps1`，可按 MSIX / 微软商店要求生成 `dist-msix/` 布局与 `.msix` 包（占位身份可演练，`--identity-name`/`--publisher` 替换为 Partner Center 真实值即可提交），交付形态保持绿色免安装、下载即运行。支持 `msix.identity.json` 身份配置（模板 `msix.identity.example.json`，命令行参数优先），并补充 `资料/微软商店提交材料.md`。
 - **设备 ID 持久化**：登录页 `zt_device_id` 由 `localStorage` 改为 Cookie 存储（同主机名跨端口生效且重启不丢失），配合端口热切换保持可信设备识别稳定。
 - **服务生命周期测试**：新增 `server/service-test.js`（36 项断言），覆盖桌面默认端口、权限边界、端口/地址热切换、旧端口释放、非法值拒绝、端口占用、失败原子性、环境变量锁定。
 - **邮箱验证码（SMTP）**：管理员在「系统设置 → 告警通知」配置 SMTP 并可使用「发送测试邮件」验证配置；用户在个人中心绑定/更换/解绑邮箱（邮箱验证码校验），开启「登录二次验证」后，登录 MFA 步骤可选择「邮箱验证码」（与 TOTP 验证器并列）。验证码 10 分钟有效、一次性消费、同一码最多 5 次错误尝试，发送侧 60 秒冷却 + 每小时 5 条上限。

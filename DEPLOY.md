@@ -215,13 +215,23 @@ npm run build:msix
 # 或：node scripts/build-msix.js --layout-only   # 只生成布局目录与清单，不调用 makeappx
 
 # 3) 使用 Partner Center 的真实身份打包（提交商店时必须）
+# 方式 A（推荐）：复制模板并填写 msix.identity.json，然后直接打包
+copy msix.identity.example.json msix.identity.json   # 编辑其中的 identityName / publisher / publisherDisplayName
+npm run build:msix
+
+# 方式 B：命令行传参（优先级高于 msix.identity.json）
 node scripts/build-msix.js \
   --identity-name="你的 Partner Center Identity Name" \
   --publisher="CN=你的 Publisher ID（Partner Center → 产品标识 → Package/Identity 中查看）" \
   --publisher-display-name="你注册的发布者显示名" \
   --display-name="零界零信任WebVPN" \
   --version=2.2.0.0
+
+# 可选：--config=相对路径 指定其他身份配置文件
 ```
+
+- 身份字段说明：`identityName` 对应 `Package/Identity/Name`，`publisher` 必须为 `CN=<Publisher GUID>`（与 Partner Center 产品标识逐字一致），`publisherDisplayName` 对应发布者显示名，`displayName` 对应 `Package/DisplayName`，`version` 为四段数字。`msix.identity.json` 已加入 `.gitignore`，不会被提交；模板见 `msix.identity.example.json`。
+- 商店列表文案、隐私政策、认证测试说明与截图清单见 [`资料/微软商店提交材料.md`](资料/微软商店提交材料.md)。
 
 - 依赖 Windows SDK 的 `makeappx.exe`（脚本会自动探测 `Windows Kits\10\bin\*\x64\makeappx.exe`，并生成 6 张商店图标到 `Assets/`）；未安装 SDK 时仍可产出 `dist-msix/layout-2.2.0.0/` 与 `AppxManifest.xml`。
 - 脚本产物：`dist-msix/ZeroBound-2.2.0-x64.msix`（约 46 MB，含 Node 运行时与完整前端）以及 `dist-msix/README-提交说明.txt`。

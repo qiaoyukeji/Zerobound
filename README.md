@@ -63,6 +63,7 @@
 ├── ARCHITECTURE.md               # 技术栈与功能实现说明
 ├── PROXY-SUPPORT.md              # 代理能力矩阵
 ├── .gitignore / .gitattributes   # Git 忽略与换行约定
+├── msix.identity.example.json    # 微软商店身份配置模板（复制为 msix.identity.json 后填写）
 ├── package.json                  # 根脚本与版本定义
 ├── server/                       # 后端服务
 │   ├── src/                      # 14 个模块（入口 / API / 鉴权 / 数据库 / 代理 / 策略 / 告警等）
@@ -95,7 +96,9 @@
 │   ├── Tauri桌面版构建说明.md    # 桌面端构建备忘
 │   ├── 二期功能说明.html         # 二期对标功能说明
 │   ├── 功能测试与优化报告.html   # 一轮功能测试记录
-│   └── 功能完善度对照报告.html   # 功能对照检查
+│   ├── 功能完善度对照报告.html   # 功能对照检查
+│   ├── 微软商店提交材料.md       # 商店列表文案、认证说明、截图清单与提交检查表
+│   └── 隐私政策.html             # 可发布的隐私政策页面（用于商店隐私政策 URL）
 └── dist-portable/ · dist-msix/   # 绿色版与 MSIX 产物（gitignore，不入仓库）
 ```
 

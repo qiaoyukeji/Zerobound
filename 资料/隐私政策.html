@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>零界零信任WebVPN · 隐私政策</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6fa;
+    --card: #ffffff;
+    --text: #1f2430;
+    --muted: #5b6472;
+    --line: #e3e6ee;
+    --brand: #4062b8;
+    --brand-soft: #eef2fc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #13161d;
+      --card: #1b2029;
+      --text: #e8ebf2;
+      --muted: #a2abb9;
+      --line: #2c3340;
+      --brand: #8aa5e8;
+      --brand-soft: #232d44;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 40px 20px 64px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    line-height: 1.8;
+    font-size: 15px;
+  }
+  main {
+    max-width: 860px;
+    margin: 0 auto;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 40px 44px 48px;
+    box-shadow: 0 8px 30px rgba(15, 25, 50, 0.06);
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--brand);
+    background: var(--brand-soft);
+    padding: 5px 12px;
+    border-radius: 999px;
+    letter-spacing: 0.2px;
+  }
+  .brand i {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--brand); display: inline-block;
+  }
+  h1 { font-size: 26px; margin: 18px 0 6px; letter-spacing: 0.3px; }
+  .meta { margin: 0 0 26px; color: var(--muted); font-size: 13px; }
+  h2 {
+    font-size: 17px; margin: 30px 0 10px; padding-left: 12px; position: relative;
+  }
+  h2::before {
+    content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px;
+    border-radius: 2px; background: var(--brand);
+  }
+  p { margin: 8px 0; }
+  ul { margin: 8px 0; padding-left: 22px; }
+  li { margin: 5px 0; }
+  .callout {
+    background: var(--brand-soft);
+    border: 1px solid color-mix(in srgb, var(--brand) 25%, transparent);
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin: 18px 0;
+  }
+  .callout strong { color: var(--brand); }
+  code {
+    font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+    font-size: 13px;
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+    padding: 1px 6px;
+    border-radius: 5px;
+  }
+  .en { color: var(--muted); }
+  .en h2 { color: var(--text); }
+  footer {
+    margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 13px;
+  }
+  a { color: var(--brand); }
+  @media (max-width: 640px) {
+    body { padding: 18px 12px 40px; }
+    main { padding: 26px 20px 32px; border-radius: 12px; }
+    h1 { font-size: 22px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <span class="brand"><i></i>零界零信任WebVPN · 应用安全接入门户</span>
+  <h1>隐私政策</h1>
+  <p class="meta">生效日期：2026 年 12 月 17 日 ｜ 最近更新：2026 年 12 月 17 日</p>
+
+  <div class="callout">
+    <strong>核心说明：</strong>零界零信任WebVPN 是一款运行在用户设备上的本地应用，所有账号、配置、日志与访问数据均保存在用户本人的设备中，<strong>开发者不收集、不上传、不共享任何个人数据</strong>，应用不包含遥测、统计 SDK、广告或内购。
+  </div>
+
+  <h2>一、适用范围</h2>
+  <p>本隐私政策适用于「零界零信任WebVPN」Windows 桌面客户端及其内置的本地 Web 服务与门户界面（以下简称「本应用」）。本应用由个人开发者（以下简称「我们」）提供并在 Microsoft Store 分发。</p>
+
+  <h2>二、我们如何处理数据</h2>
+  <ul>
+    <li><strong>不联网收集数据：</strong>本应用启动、登录、使用过程中，不会向开发者或任何第三方分析平台发送设备信息、遥测、崩溃统计或使用记录。</li>
+    <li><strong>数据仅存储在本地：</strong>账号信息、角色与应用配置、登录与访问日志、运行日志、系统设置（含可选的 SMTP / Webhook 配置）均保存在本机用户数据目录（默认 <code>%APPDATA%\com.workbuddy.ztportal</code>，MSIX 安装版本可能由系统映射至应用本地数据目录）下的 SQLite 数据库与日志文件中。</li>
+    <li><strong>口令与密钥保护：</strong>用户口令、TOTP 密钥、恢复码等以哈希或加密形式存储；会话 Cookie 默认启用 HttpOnly 等安全属性。</li>
+    <li><strong>用户完全控制：</strong>用户可随时在应用内查看、导出、修改或删除相关数据，也可通过卸载应用或手动删除上述数据目录彻底清除本地数据。</li>
+  </ul>
+
+  <h2>三、需要说明的网络行为</h2>
+  <p>本应用的核心功能是「反向代理用户自行配置的内网 Web 应用」，因此以下网络连接均由用户主动配置并触发，数据仅在用户设备与用户指定的目标之间传输，不经过开发者服务器：</p>
+  <ul>
+    <li><strong>用户登记的应用后端：</strong>当用户访问已授权的应用时，本应用会将请求转发至用户填写的后端地址。</li>
+    <li><strong>可选的 SMTP 邮件服务：</strong>仅当管理员在后台填写 SMTP 服务器后，才用于发送登录邮箱验证码、测试邮件或告警邮件；SMTP 凭据仅存本机。</li>
+    <li><strong>可选的 Webhook 通知：</strong>仅当管理员配置 Webhook（如企业微信机器人）后，才会向该地址推送告警消息。</li>
+  </ul>
+  <p>上述功能默认关闭或为空，不配置时本应用不会向任何外部地址发起请求。</p>
+
+  <h2>四、权限说明</h2>
+  <ul>
+    <li><strong>本地网络监听：</strong>用于提供本地登录门户与反向代理服务；默认仅绑定 <code>127.0.0.1</code>，管理员可自行改为局域网网卡地址。</li>
+    <li><strong>文件读写：</strong>仅用于在用户数据目录写入本地数据库、日志与运行时配置。</li>
+    <li><strong>系统托盘：</strong>用于显示服务运行状态并支持关闭窗口后继续在后台运行。</li>
+  </ul>
+  <p>本应用不申请摄像头、麦克风、位置、通讯录、照片或系统级管理权限。</p>
+
+  <h2>五、数据共享与披露</h2>
+  <p>我们不会出售、出租、交易或以其他方式向任何第三方共享用户数据。仅在以下情形下可能涉及数据披露：</p>
+  <ul>
+    <li>用户主动配置并启用 SMTP / Webhook 等通知功能时，相关邮件或消息由该第三方服务传输；</li>
+    <li>用户自行导出日志或备份文件并对外提供；</li>
+    <li>法律法规另有强制要求时。</li>
+  </ul>
+
+  <h2>六、数据保留与删除</h2>
+  <p>数据由用户本机保存，保留期限由用户自行决定。删除应用或清除数据目录即可完成删除；若用户自行配置了外部备份或导出的 CSV 文件，请自行妥善保管或删除。</p>
+
+  <h2>七、未成年人保护</h2>
+  <p>本应用面向企业、机构及个人用户提供内网应用安全接入能力，不面向未成年人设计，也不会有意收集未成年人信息。</p>
+
+  <h2>八、本政策的更新</h2>
+  <p>如本政策发生变更，我们会在本页面更新「最近更新」日期，并在重要变更时通过应用更新说明予以提示。继续使用本应用即表示接受更新后的政策。</p>
+
+  <h2>九、联系我们</h2>
+  <p>如对本隐私政策或数据处理方式有任何疑问，请通过以下方式联系我们：</p>
+  <ul>
+    <li>联系邮箱：【请填写你的联系邮箱】</li>
+    <li>支持页面：【可填写应用主页或项目文档链接】</li>
+  </ul>
+
+  <div class="en">
+    <h2>English Summary</h2>
+    <p><strong>ZeroBound Zero-Trust WebVPN</strong> is a local, self-hosted desktop application. It does not collect, transmit, or share any personal data with the developer. All configuration, credentials, logs, and access records are stored solely on the user's own device. Network requests occur only to backends, SMTP servers, or webhooks that the user explicitly configures. The app contains no telemetry, analytics, ads, or in-app purchases. To delete local data, remove the application or its data directory. Contact: 【请填写你的联系邮箱】.</p>
+  </div>
+
+  <footer>
+    零界零信任WebVPN · 应用安全接入门户 ｜ 本页面可发布为公开 HTTPS 链接用于 Microsoft Store 隐私政策 URL。
+  </footer>
+</main>
+</body>
+</html>

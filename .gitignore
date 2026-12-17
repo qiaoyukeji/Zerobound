@@ -77,6 +77,8 @@ desktop.ini
 # ---------- 打包中间产物 ----------
 scripts/sfx-launcher.exe
 scripts/sfx-launcher.pdb
+# 本地微软商店身份配置（含 Partner Center 标识，个人环境专用；模板见 msix.identity.example.json）
+msix.identity.json
 dist-portable/.payload-*.zip
 
 # ---------- 编辑器 / 工具会话产物 ----------

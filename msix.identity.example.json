@@ -1,0 +1,7 @@
+{
+  "identityName": "12345Publisher.ZeroTrustPortal",
+  "publisher": "CN=00000000-0000-0000-0000-000000000000",
+  "publisherDisplayName": "你的发布者显示名",
+  "displayName": "零界零信任WebVPN",
+  "version": "2.2.0.0"
+}
