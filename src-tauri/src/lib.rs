@@ -102,9 +102,21 @@ fn claim_single_instance() -> bool {
 
 fn show_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
+        let was_visible = win.is_visible().unwrap_or(true);
         let _ = win.show();
         let _ = win.unminimize();
         let _ = win.set_focus();
+        // 从托盘/最小化恢复时若页面仍停留在加载骨架或空白（例如热切换瞬间导航被中断），
+        // 延迟检查并主动重载一次，避免恢复后一直白屏
+        if !was_visible {
+            let w = win.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(900));
+                let _ = w.eval(
+                    "(function(){try{var a=document.getElementById('app');var b=document.getElementById('zt-boot');if(!a||a.children.length===0||b){try{sessionStorage.removeItem('zt.boot.retry.at')}catch(e){}location.reload()}}catch(e){}})()",
+                );
+            });
+        }
     }
 }
 
@@ -146,6 +158,13 @@ fn update_status(app: &AppHandle, status: &str, detail: Option<&str>) {
     }
     if let Some(tray) = app.tray_by_id("main") {
         let _ = tray.set_tooltip(Some(format!("零界零信任WebVPN · {}", text)));
+    }
+}
+
+/// 追加一行到后端日志文件（用于白屏/启动异常排查；失败不影响主流程）
+fn append_log(path: &PathBuf, text: &str) {
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{}", text.trim_end());
     }
 }
 
@@ -213,6 +232,17 @@ pub fn run() {
             // 清理上次运行残留，避免启动时读到过期端口
             let _ = fs::remove_file(&runtime_file);
 
+            // 后端日志落盘（AppData/logs/backend.log）：release 版没有控制台，白屏/崩溃时便于排查
+            let log_dir = data_dir.join("logs");
+            fs::create_dir_all(&log_dir).ok();
+            let log_file = log_dir.join("backend.log");
+            if let Ok(md) = fs::metadata(&log_file) {
+                if md.len() > 2 * 1024 * 1024 {
+                    let _ = fs::write(&log_file, b"");
+                }
+            }
+            append_log(&log_file, "==== ztportal 启动 ====");
+
             if !server_entry.exists() {
                 eprintln!("[ztportal] 后端入口缺失: {:?}", server_entry);
             }
@@ -274,20 +304,26 @@ pub fn run() {
                 *state.child.lock().unwrap() = Some(child);
             }
 
-            // 转发后端日志；后端意外退出时在托盘提示
+            // 转发后端日志（同时落盘）；后端意外退出时在托盘提示
             let log_handle = handle.clone();
+            let log_path = log_file.clone();
             tauri::async_runtime::spawn(async move {
                 use tauri_plugin_shell::process::CommandEvent;
                 while let Some(event) = rx.recv().await {
                     match event {
                         CommandEvent::Stdout(line) => {
-                            println!("[backend] {}", String::from_utf8_lossy(&line));
+                            let text = String::from_utf8_lossy(&line).to_string();
+                            println!("[backend] {}", text);
+                            append_log(&log_path, &format!("[out] {}", text));
                         }
                         CommandEvent::Stderr(line) => {
-                            eprintln!("[backend] {}", String::from_utf8_lossy(&line));
+                            let text = String::from_utf8_lossy(&line).to_string();
+                            eprintln!("[backend] {}", text);
+                            append_log(&log_path, &format!("[err] {}", text));
                         }
                         CommandEvent::Terminated(payload) => {
                             eprintln!("[ztportal] 后端进程已退出: {:?}", payload.code);
+                            append_log(&log_path, &format!("[ztportal] 后端进程已退出: code={:?}", payload.code));
                             update_status(&log_handle, "后端已停止", None);
                             break;
                         }
@@ -340,11 +376,24 @@ pub fn run() {
                                 }
                                 if rt.url != last_url {
                                     last_url = rt.url.clone();
-                                    let nav = format!("{}/login", rt.url.trim_end_matches('/'));
+                                    let base = rt.url.trim_end_matches('/').to_string();
+                                    let nav = format!("{}/login", base);
                                     let app_for_nav = watch_handle.clone();
                                     let _ = watch_handle.run_on_main_thread(move || {
-                                        if let Ok(parsed) = nav.parse() {
-                                            if let Some(win) = app_for_nav.get_webview_window("main") {
+                                        if let Some(win) = app_for_nav.get_webview_window("main") {
+                                            // 前端保存端口后可能已通过 location.href 自行跳到新地址；
+                                            // 此时若再 navigate 会打断正在进行的页面加载而留下空白页，
+                                            // 因此只在窗口仍停留在旧地址时才导航。
+                                            let current = win
+                                                .url()
+                                                .ok()
+                                                .map(|u| u.as_str().to_string())
+                                                .unwrap_or_default();
+                                            if current.starts_with(&base) {
+                                                let _ = win.show();
+                                                return;
+                                            }
+                                            if let Ok(parsed) = nav.parse() {
                                                 let _ = win.navigate(parsed);
                                                 let _ = win.show();
                                             }

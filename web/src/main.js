@@ -59,6 +59,39 @@ for (const comp of Object.values(TDesignComponents)) {
 app.config.globalProperties.$tdMessage = MessagePlugin;
 app.config.globalProperties.$tdNotify = NotifyPlugin;
 
+// 全局渲染错误只记录，避免整页无提示；首屏挂载异常由 index.html 的看门狗兜底提示
+app.config.errorHandler = (err, _instance, info) => {
+  console.error('[zt] 渲染错误:', info, err);
+};
+
+// 路由懒加载 chunk 失败（如端口热切换/后端重启中断资源请求）时自动刷新一次，
+// 防止 <router-view> 无内容导致白屏；10 秒内不重复刷新，避免死循环。
+router.onError((error) => {
+  const msg = String((error && error.message) || error || '');
+  if (/Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|ChunkLoadError/i.test(msg)) {
+    const KEY = 'zt.chunk.retry.at';
+    let last = 0;
+    try { last = parseInt(sessionStorage.getItem(KEY) || '0', 10) || 0; } catch { /* ignore */ }
+    if (Date.now() - last > 10000) {
+      try { sessionStorage.setItem(KEY, String(Date.now())); } catch { /* ignore */ }
+      location.reload();
+    }
+  }
+});
+
 app.use(ElementPlus);
 app.use(router);
-app.mount('#app');
+
+// 挂载应用；成功后移除首屏加载骨架（避免 Vue 未清空容器时残留）
+try {
+  app.mount('#app');
+  const boot = document.getElementById('zt-boot');
+  if (boot) boot.remove();
+} catch (err) {
+  window.__ztBootError = String((err && err.message) || err || '未知错误');
+  const boot = document.getElementById('zt-boot');
+  const tip = document.getElementById('zt-boot-tip');
+  if (boot) boot.className = (boot.className ? boot.className + ' ' : '') + 'is-error';
+  if (tip) tip.textContent = '应用初始化失败，请点击「重新加载」重试。';
+  console.error('[zt] 应用挂载失败:', err);
+}

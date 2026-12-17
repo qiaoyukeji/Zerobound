@@ -107,7 +107,14 @@ app.use('/p', proxyHandler);
 
 const hasStatic = fs.existsSync(path.join(config.staticDir, 'index.html'));
 if (hasStatic) {
-  app.use(express.static(config.staticDir, { index: false, maxAge: '1h' }));
+  app.use(express.static(config.staticDir, {
+    index: false,
+    maxAge: '1h',
+    setHeaders(res, filePath) {
+      // 入口页不允许缓存：否则升级后可能拿到旧 index.html，引用已不存在的带指纹 chunk 导致白屏
+      if (/\.html?$/i.test(filePath)) res.setHeader('Cache-Control', 'no-store');
+    },
+  }));
 }
 
 app.get('*', (req, res) => {
@@ -121,6 +128,8 @@ code{background:#f5f7fa;padding:4px 8px;border-radius:4px}</style></head><body>
 <h2>前端尚未构建</h2><p>请在 <code>web</code> 目录执行 <code>npm install &amp;&amp; npm run build</code> 后刷新。</p>
 </body></html>`);
   }
+  // SPA 入口始终不缓存，确保端口切换/版本升级后立刻加载新资源
+  res.set('Cache-Control', 'no-store');
   return res.sendFile(path.join(config.staticDir, 'index.html'));
 });
 

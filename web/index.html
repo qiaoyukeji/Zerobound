@@ -24,9 +24,133 @@
         } catch (e) { /* 隐私模式忽略 */ }
       })();
     </script>
+    <style>
+      /* 首屏加载骨架：内联样式、不依赖任何外部资源，避免 JS/CSS 解析期间出现纯白屏 */
+      html, body { margin: 0; height: 100%; background: #f5f7fb; }
+      html.dark, html.dark body { background: #12141a; }
+      #zt-boot {
+        position: fixed; inset: 0; z-index: 9999;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 14px; padding: 24px; box-sizing: border-box; text-align: center;
+        font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+        color: #1f2937; background: inherit;
+      }
+      html.dark #zt-boot { color: #e5e7eb; }
+      #zt-boot .zt-boot-mark {
+        width: 56px; height: 56px; border-radius: 14px;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 22px; font-weight: 700; color: #fff; letter-spacing: 1px;
+        background: linear-gradient(135deg, #2563eb, #0ea5e9);
+        box-shadow: 0 8px 24px rgba(37, 99, 235, 0.28);
+      }
+      #zt-boot .zt-boot-name { font-size: 18px; font-weight: 600; letter-spacing: 0.5px; }
+      #zt-boot .zt-boot-sub { font-size: 12px; color: #6b7280; margin-top: -8px; }
+      html.dark #zt-boot .zt-boot-sub { color: #9ca3af; }
+      #zt-boot .zt-boot-bar {
+        width: 180px; height: 4px; border-radius: 999px; overflow: hidden;
+        background: rgba(37, 99, 235, 0.14);
+      }
+      #zt-boot .zt-boot-bar i {
+        display: block; height: 100%; width: 40%; border-radius: 999px;
+        background: #2563eb; animation: zt-slide 1.15s ease-in-out infinite;
+      }
+      @keyframes zt-slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(360%); }
+      }
+      @media (prefers-reduced-motion: reduce) { #zt-boot .zt-boot-bar i { animation: none; width: 100%; opacity: .5; } }
+      html.reduce-motion #zt-boot .zt-boot-bar i { animation: none; width: 100%; opacity: .5; }
+      #zt-boot .zt-boot-tip { font-size: 13px; color: #4b5563; }
+      html.dark #zt-boot .zt-boot-tip { color: #9ca3af; }
+      #zt-boot .zt-boot-actions { display: none; gap: 10px; }
+      #zt-boot.is-error .zt-boot-bar { display: none; }
+      #zt-boot.is-error .zt-boot-actions { display: flex; }
+      #zt-boot button {
+        cursor: pointer; font: inherit; font-size: 13px; padding: 7px 18px;
+        border-radius: 8px; border: 1px solid #2563eb; color: #2563eb; background: transparent;
+      }
+      #zt-boot button:hover { background: rgba(37, 99, 235, 0.08); }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <div id="zt-boot" role="status" aria-live="polite">
+        <div class="zt-boot-mark">零</div>
+        <div class="zt-boot-name">零界零信任WebVPN</div>
+        <div class="zt-boot-sub">应用安全接入门户</div>
+        <div class="zt-boot-bar"><i></i></div>
+        <div class="zt-boot-tip" id="zt-boot-tip">正在加载应用，请稍候…</div>
+        <div class="zt-boot-actions">
+          <button id="zt-boot-retry" type="button">重新加载</button>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.js"></script>
+    <script>
+      /* 首屏看门狗：
+         1) 正常情况 Vue 挂载成功后 #zt-boot 会被移除，本脚本不做任何事；
+         2) 12 秒后仍停留在加载骨架（脚本/资源加载失败或挂载异常）：
+            - 首次自动刷新一次（避免卡在空白页）；
+            - 仍然失败则显示明确错误提示与「重新加载」按钮，不再表现为白屏。 */
+      (function () {
+        var RETRY_KEY = 'zt.boot.retry.at';
+        // 记录首屏加载阶段（尚未挂载）发生的脚本/资源错误，便于错误提示里给出原因
+        window.addEventListener('error', function (ev) {
+          if (!document.getElementById('zt-boot')) return;
+          if (ev && ev.target && ev.target !== window && (ev.target.src || ev.target.href)) {
+            window.__ztBootError = '资源加载失败：' + (ev.target.src || ev.target.href);
+          } else if (ev && ev.message) {
+            window.__ztBootError = ev.message;
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (!document.getElementById('zt-boot')) return;
+          var r = ev && ev.reason;
+          window.__ztBootError = String((r && (r.message || r.stack)) || r || '未知错误').slice(0, 200);
+        });
+        function showError(msg) {
+          var boot = document.getElementById('zt-boot');
+          var tip = document.getElementById('zt-boot-tip');
+          if (!boot) return;
+          boot.className = (boot.className ? boot.className + ' ' : '') + 'is-error';
+          if (tip) {
+            tip.textContent = msg || '页面加载异常或超时，请检查内置服务状态后重试。';
+            if (window.__ztBootError) {
+              var detail = document.createElement('div');
+              detail.style.cssText = 'font-size:11px;opacity:.7;margin-top:6px;word-break:break-all;max-width:420px;';
+              detail.textContent = String(window.__ztBootError).slice(0, 200);
+              tip.appendChild(detail);
+            }
+          }
+        }
+        function mounted() {
+          var boot = document.getElementById('zt-boot');
+          return !boot || !document.body.contains(boot);
+        }
+        var timer = setTimeout(function () {
+          if (mounted()) return;
+          var last = 0;
+          try { last = parseInt(sessionStorage.getItem(RETRY_KEY) || '0', 10) || 0; } catch (e) { /* ignore */ }
+          // 60 秒内仅自动重试一次，防止死循环刷新
+          if (Date.now() - last > 60000) {
+            try { sessionStorage.setItem(RETRY_KEY, String(Date.now())); } catch (e) { /* ignore */ }
+            location.reload();
+            return;
+          }
+          showError();
+        }, 12000);
+        window.addEventListener('load', function () {
+          setTimeout(function () {
+            if (mounted()) { clearTimeout(timer); return; }
+          }, 1000);
+        });
+        document.addEventListener('click', function (e) {
+          if (e.target && e.target.id === 'zt-boot-retry') {
+            try { sessionStorage.removeItem(RETRY_KEY); } catch (err) { /* ignore */ }
+            location.reload();
+          }
+        });
+      })();
+    </script>
   </body>
 </html>

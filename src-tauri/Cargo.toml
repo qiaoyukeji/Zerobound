@@ -1,6 +1,6 @@
 [package]
 name = "ztportal"
-version = "2.3.0"
+version = "2.3.1"
 description = "零界零信任WebVPN应用门户桌面客户端"
 authors = ["WorkBuddy"]
 edition = "2021"
