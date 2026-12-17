@@ -32,6 +32,7 @@
 | [`docs/ui-guidelines.html`](docs/ui-guidelines.html) | 界面设计规范 |
 | [`docs/phase2-features.html`](docs/phase2-features.html) | 二期功能说明 |
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) | 隐私政策（Microsoft Store 隐私政策 URL 使用此页） |
+| [`docs/FEASIBILITY-CLIENT-SERVER.md`](docs/FEASIBILITY-CLIENT-SERVER.md) | **未来规划（暂不实施）**：通用客户端（Windows / Android）与服务端 / 客户端双模式单包的可行性分析 |
 | [`store/SUBMISSION.md`](store/SUBMISSION.md) | 微软商店提交材料：列表文案、认证说明、截图、许可与提交清单 |
 | [`tests/proxy-rewrite-page/`](tests/proxy-rewrite-page/) | 代理改写自检页（HTML/CSS/JS 多文件测试页，离线可运行） |
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更记录 |
@@ -189,3 +190,13 @@ npm run dev
 - 第三方组件许可：[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)（含内置 Node.js 运行时、npm 依赖与 Rust crates；可用 `npm run notices` 重新生成）
 
 在遵守 Apache-2.0 的前提下，你可以自由使用、修改与再分发本软件（包括商业用途），需保留版权声明、许可文本与 NOTICE，并对修改过的文件作出说明。软件按「现状」提供，不附带任何明示或暗示的担保。
+
+## 十、未来规划（暂不实施）
+
+以下方向仅完成可行性分析并归档，**当前版本（v2.4.0）不实施**，保持现有「服务端与桌面端一体」的交付形态。启动实施前需先拍板方案并补齐公网安全前置项，详见 [`docs/FEASIBILITY-CLIENT-SERVER.md`](docs/FEASIBILITY-CLIENT-SERVER.md)。
+
+| 规划项 | 概要 | 状态 |
+|---|---|---|
+| 通用客户端（Windows / Android 等） | 客户端填写服务端公网 IP 或域名即可登录并使用门户、应用与功能配置；服务端仍是唯一数据源与策略中心，内网应用仍经服务端反向代理 | 📋 未来规划 · 暂不实施 |
+| 桌面端服务端 / 客户端双模式单包 | 一个安装包首次启动选择「服务端」或「客户端」，隐藏另一套页面，设置（托盘 / 后台）中可切换并重启生效 | 📋 未来规划 · 暂不实施 |
+| 可行性结论 | 技术可行，估算 25–37 人日（桌面双模式 + 服务端跨端改造 + Android MVP），不含软著与商店审核周期；关键前置：按 IP 限流、公网关闭 `/api/login-hint`、强制 HTTPS、桌面标题栏 IPC 实机验证 | ✅ 分析已完成 |
