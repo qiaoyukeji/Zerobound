@@ -353,6 +353,10 @@ const defaultSettings = {
   // 门户通知公告：enabled 控制是否展示；items 每行一条，格式为「标题|正文」
   notice_enabled: '1',
   notice_items: '欢迎使用零界零信任WebVPN|内网应用统一经本门户鉴权访问，请勿共享账号。\n安全提醒|离开工位请锁屏；发现异常访问请及时联系网信部门。',
+  // 服务监听：绑定 IP 与端口（后台「系统设置 → 服务访问」可修改；环境变量 HOST/PORT 优先并锁定）
+  // 桌面客户端默认仅监听本机回环 127.0.0.1:18080，避免防火墙弹窗与暴露到局域网
+  bind_host: config.desktop ? '127.0.0.1' : '0.0.0.0',
+  bind_port: config.desktop ? '18080' : '8080',
 };
 
 const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');

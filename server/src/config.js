@@ -22,8 +22,14 @@ function intEnv(name, fallback) {
 }
 
 module.exports = {
+  // 监听地址/端口：显式环境变量视为「部署锁定」，后台不可改；未设置时由后台设置决定
   host: process.env.HOST || '0.0.0.0',
   port: intEnv('PORT', 8080),
+  hostEnv: process.env.HOST || '',
+  portEnv: process.env.PORT || '',
+  // 桌面客户端（Tauri sidecar）标识与运行时信息文件（写入实际端口/访问地址）
+  desktop: process.env.ZT_DESKTOP === '1',
+  runtimeFile: process.env.ZT_RUNTIME_FILE || '',
   dbPath: process.env.DB_PATH || path.resolve(__dirname, '..', 'data', 'portal.db'),
   staticDir: process.env.STATIC_DIR || path.resolve(__dirname, '..', '..', 'web', 'dist'),
   sessionHours: intEnv('SESSION_HOURS', 8),

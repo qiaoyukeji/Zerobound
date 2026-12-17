@@ -62,9 +62,10 @@
 
 - 使用 Express 构建，`helmet` 设置安全响应头（关闭 CSP 以免拦截被代理内网应用自身的脚本/样式）。
 - 启动时 `resolveTls()` 优先读取环境变量证书文件，其次读取后台配置的 PEM 文本；合法则以 HTTPS 启动，否则 HTTP。
-- 中间件顺序：强制 HTTPS 跳转（路由前，`/healthz` 豁免）→ `/api` 路由 → `/p` 代理 → 静态资源 → SPA fallback → 错误处理。
+- 监听统一交给 `service.js`：初始地址/端口的优先级为 环境变量 `HOST`/`PORT` → 后台设置 `bind_host`/`bind_port` → 模式默认（桌面 `127.0.0.1:18080`，服务端 `0.0.0.0:8080`）；桌面端端口被占用时自动顺延查找可用端口。
+- 中间件顺序：强制 HTTPS 跳转（路由前，`/healthz` 豁免；使用 `service.current().port` 判断）→ `/api` 路由 → `/p` 代理 → 静态资源 → SPA fallback → 错误处理。
 - `normalizeOrigin()` 规范化对外域名，避免开放重定向。
-- 进程退出时优雅关闭 HTTP(S) 服务器。
+- 进程退出（SIGINT/SIGTERM）时通过 `service.stop()` 优雅关闭 HTTP(S) 服务器。
 
 ### 3.2 REST API — `server/src/api.js`
 
@@ -72,10 +73,10 @@
 
 | 类别 | 代表路由 |
 |---|---|
-| 公共 | `/version`、`/captcha`、`/login`、`/login/mfa`、`/logout`、`/session` |
+| 公共 | `/version`、`/captcha`、`/login`、`/login/mfa`、`/logout`、`/session`、`/service-info` |
 | 用户自助 | `/my/apps`、`/my/roles`、`/my/login-logs`、`/my/password`、`/my/mfa/*` |
 | 管理-身份与权限 | `/admin/users`、`/admin/roles`、`/admin/apps` 及批量导入、密码重置 |
-| 管理-安全与运维 | `/admin/logs/*`、`/admin/policies`、`/admin/alerts`、`/admin/settings`（含 TLS） |
+| 管理-安全与运维 | `/admin/logs/*`、`/admin/policies`、`/admin/alerts`、`/admin/settings`（含 TLS）、`/admin/service-info` |
 
 - `ok()/fail()` 统一响应格式 `{ ok, ... }`；前端 axios 拦截器据此提示。
 - `normalizeApp()` 保存应用时调用 `util.normalizeBackend()`，把 `http://host/base/#/x` 规范为 origin + path_prefix，并给出 warning，从根源上避免"应用打不开"。
@@ -155,6 +156,20 @@
 - `passwordIssue()`：密码复杂度校验（长度、字符类别、是否含账号名）。
 - `hashPassword()` / `randomToken()`：口令哈希与随机令牌。
 
+### 3.11 监听控制器 — `server/src/service.js`
+
+统一管理 HTTP(S) 服务器的启动、热切换端口/绑定地址与运行时信息，避免 `index.js` 与后台设置各维护一套监听状态。
+
+- **状态**：`current()` 返回当前 `{host, port, scheme}`；`snapshot()` 返回协议、host、port、可访问 URL 列表（`0.0.0.0` 时展开本机回环 + 各网卡局域网地址）、`desktop` 标记与启动时间；`desktop` 模式下绑定 `127.0.0.1` 与端口被占时自动顺延查找可用端口。
+- **校验**：端口限定 `1024–65535`；绑定地址仅允许 `0.0.0.0`、`::`、`127.0.0.1`、`::1` 及本机实际网卡 IP（`lanAddresses()` 读取 `os.networkInterfaces()`），否则拒绝为「不属于本机网卡」。`normalizeHost()` 将 `localhost` 归一为 `127.0.0.1`。
+- **热切换** `rebind({ host, port })`：
+  - 仅改端口：先启动新端口监听并等待 `listening`，成功后再关闭旧监听；新端口被占用时保持旧监听不变并返回失败。
+  - 同端口换 IP：返回 `samePort: true`，由 `api.js` 在响应发出后调用 `switchHostOnSamePort()` 关闭旧监听并监听新地址；新地址失败时重新监听原地址并回滚数据库中的 `bind_host`。
+  - 端口与 host 同时变化：直接按新地址/端口重建监听，失败则恢复原监听。
+- **环境变量锁定**：`config.hostEnv` / `config.portEnv` 非空时，后台对应字段只读（`service-info` 的 `envLocked`/`envValues` 标识），修改请求返回 409，避免后台与启动参数冲突。
+- **运行时文件**：启动/切换成功后写出 `runtime.json`（`host/port/scheme/connectHost/url/pid/updatedAt`），路径由 `ZT_RUNTIME_FILE` 指定；桌面端主程序轮询该文件以加载或跟随新地址。
+- **退出**：`stop()` 关闭监听，供 `index.js` 在 SIGINT/SIGTERM 时调用。
+
 ---
 
 ## 4. 前端模块与实现
@@ -178,10 +193,16 @@
 
 ## 5. 桌面客户端实现（`src-tauri/`）
 
-- `src/lib.rs`：Rust 启动器。启动 Node sidecar（内置后端）→ 随机端口 → 轮询 `/healthz` 就绪 → 主线程创建 WebView 窗口加载 `http://127.0.0.1:<port>`。
-- `tauri.conf.json`：产品名「零界零信任WebVPN」，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
+- `src/lib.rs`：Rust 启动器与桌面壳。
+  - **单实例**：绑定回环占位端口 `47831`，失败时连接该端口发送 `zerobound-show` 唤起已有窗口后退出，避免双实例双后端。
+  - **启动**：定位资源目录（可执行文件旁 `resources/app` 或 `app`）→ 解析 sidecar `node-server`（运行时为 `node-server.exe`）→ 以 `ZT_DESKTOP=1`、`ZT_RUNTIME_FILE`、`DB_PATH`、`STATIC_DIR` 启动 → 等待/轮询 `runtime.json` → 创建窗口加载 `http://127.0.0.1:<port>/login`。
+  - **端口跟随**：后台线程每约 1.2 秒读取 `runtime.json`（同时监听 sidecar 退出事件），地址或端口变化时更新托盘状态并 `navigate` 主窗口；sidecar 退出后托盘状态变为「后端已停止」。
+  - **托盘与窗口**：启用 `tray-icon` feature，托盘图标 tooltip 与禁用态状态项实时显示「启动中 / 运行中 host:port / 后端已停止」；菜单含「打开主窗口」「在浏览器中打开」「退出」；左键单击（抬起）/双击唤起窗口，关闭窗口事件 `prevent_close` 后隐藏到托盘，选择「退出」才真正结束进程与 sidecar。
+- `tauri.conf.json`：产品名「零界零信任WebVPN」，版本 `2.2.0`，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
+- 前端配合：`Login.vue` / `Portal.vue` 拉取 `/api/service-info` 展示当前地址与端口；`admin/Layout.vue` 顶栏服务胶囊展示 `host:port`；`admin/Settings.vue` 提供绑定 IP/端口配置并在切换后自动跳转新地址；`zt_device_id` 使用 Cookie（同主机名跨端口共享）。
 - `scripts/prepare-tauri-resources.js`：打包前把 `server/`、`web/dist/`、`package.json` 等拷贝到 `src-tauri/resources/app`。
 - `scripts/build-desktop.js`：一键脚本（环境自检 → 工具链安装 → 依赖 → 图标/前端构建 → 资源暂存 → Tauri 打包），内置国内镜像。
+- `scripts/build-portable.js`：生成绿色版目录（`ztportal.exe` + `node-server.exe` + `resources/app`），采用增量覆盖而非递归删除；`scripts/build-msix.js`：基于绿色版目录生成 `AppxManifest.xml`、`Assets` 图标与 `.msix` 包，支持 `--identity-name/--publisher/--display-name/--version/--layout-only`。
 
 ---
 
@@ -200,7 +221,7 @@
 
 ## 7. 测试
 
-`server/` 目录下 8 组端到端脚本，累计 170+ 断言全部通过：
+`server/` 目录下 11 组端到端脚本，累计 270+ 断言全部通过：
 
 | 脚本 | 覆盖 |
 |---|---|
@@ -212,8 +233,11 @@
 | `password-policy-test.js` | 密码复杂度（12） |
 | `logger-test.js` | 分级与文件日志（11） |
 | `grant-path-test.js` | 双通道授权路径（14） |
+| `security-test.js` | 会话失效、MFA 限次、重置密码后旧会话失效等（20） |
+| `email-otp-test.js` | SMTP 配置、邮箱绑定、验证码登录与限速（46） |
+| `service-test.js` | 监听地址/端口热切换、旧端口释放、非法值/占用拒绝、失败回滚、环境变量锁定（36） |
 
-运行方式：`cd server && node <脚本名>`（需先启动服务）。
+运行方式：`cd server && node <脚本名>`（脚本会自行拉起独立子进程与临时数据库，无需手动先启动服务）。
 
 ---
 

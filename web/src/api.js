@@ -39,6 +39,8 @@ http.interceptors.response.use(
 
 export const api = {
   version: () => http.get('/version'),
+  // 当前服务监听信息（公共）：端口 / 协议 / 是否桌面端，供登录页与门户底部展示
+  serviceInfo: () => http.get('/service-info'),
   captcha: () => http.get('/captcha'),
   login: (data) => http.post('/login', data),
   loginMfa: (data) => http.post('/login/mfa', data),
@@ -71,6 +73,8 @@ export const api = {
 
   admin: {
     overview: () => http.get('/admin/overview'),
+    // 后台服务监听信息：当前绑定 IP/端口、访问地址、可选网卡、环境变量锁定状态
+    serviceInfo: () => http.get('/admin/service-info'),
     users: () => http.get('/admin/users'),
     createUser: (data) => http.post('/admin/users', data),
     updateUser: (id, data) => http.put(`/admin/users/${id}`, data),

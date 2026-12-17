@@ -2,6 +2,51 @@
   <div>
     <h1 class="page-title">系统设置</h1>
     <div style="max-width:760px">
+      <!-- 服务访问（门口展示 + 设置）：当前监听端口、绑定 IP 与访问地址 -->
+      <el-card shadow="never" class="service-card" v-loading="serviceLoading">
+        <template #header>
+          <div class="service-head">
+            <span class="service-head-title">服务访问 · 端口与关联 IP</span>
+            <el-space wrap>
+              <el-tag :type="service.desktop ? 'success' : 'primary'" size="small">{{ service.desktop ? '桌面客户端' : '服务器部署' }}</el-tag>
+              <el-tag type="info" size="small">监听 {{ service.scheme.toUpperCase() }} · {{ service.host }}:{{ service.port }}</el-tag>
+            </el-space>
+          </div>
+        </template>
+        <div class="service-grid">
+          <div class="service-urls">
+            <div class="service-label">当前可访问地址</div>
+            <div v-for="item in service.urls" :key="item.url" class="service-url-row">
+              <el-tag size="small" type="info">{{ item.label }}</el-tag>
+              <code class="service-url-text">{{ item.url }}</code>
+              <el-button text size="small" @click="copyText(item.url)">复制</el-button>
+            </div>
+            <div class="service-note">当前页面来源：{{ currentOrigin }}（端口 {{ service.port }}）</div>
+          </div>
+          <el-form :model="form" label-width="92px" class="service-form">
+            <el-form-item label="监听端口">
+              <el-input-number v-model="form.bindPort" :min="1024" :max="65535" :disabled="Boolean(service.envLocked?.port)" />
+              <span class="text-muted" style="margin-left:10px">
+                {{ service.envLocked?.port ? `由环境变量 PORT=${service.envValues?.port} 固定` : '1024–65535，保存后立即生效' }}
+              </span>
+            </el-form-item>
+            <el-form-item label="绑定 IP">
+              <el-select v-model="form.bindHost" :disabled="Boolean(service.envLocked?.host)" filterable allow-create default-first-option style="width:100%">
+                <el-option v-for="opt in hostOptions" :key="opt.value" :value="opt.value" :label="opt.label">
+                  <div class="host-opt"><span>{{ opt.label }}</span><small>{{ opt.hint }}</small></div>
+                </el-option>
+              </el-select>
+              <div class="text-muted service-hint">
+                {{ service.envLocked?.host ? `由环境变量 HOST=${service.envValues?.host} 固定` : '127.0.0.1 仅本机可访问；0.0.0.0 或指定网卡 IP 可供局域网设备访问' }}
+              </div>
+            </el-form-item>
+            <el-alert v-if="service.desktop" type="info" :closable="false">
+              桌面客户端默认 127.0.0.1:18080：不触发防火墙弹窗、不暴露到局域网。改为 0.0.0.0 或局域网 IP 后，同网段设备可用上方局域网地址访问门户。
+            </el-alert>
+          </el-form>
+        </div>
+      </el-card>
+
       <el-card shadow="never">
         <el-tabs v-model="tab">
           <!-- 基础设置 -->
@@ -193,13 +238,21 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Bell, Lock, Message } from '@element-plus/icons-vue';
 import { api } from '../../api';
 
 const loading = ref(true);
 const saving = ref(false);
+const serviceLoading = ref(true);
+const currentOrigin = typeof location !== 'undefined' ? location.origin : '';
+// 服务监听信息（后端 /api/admin/service-info）：实际监听、访问地址、可选网卡、环境变量锁定
+const service = reactive({
+  scheme: 'http', host: '', port: 0, desktop: false, url: '', urls: [], lanIps: [],
+  envLocked: { host: false, port: false }, envValues: { host: '', port: '' },
+  configured: { host: '', port: 0 }, hostOptions: [],
+});
 const testing = ref(false);
 const mailTesting = ref(false);
 const smtpPassConfigured = ref(false);
@@ -221,7 +274,52 @@ const form = reactive({
   emailOtpLogin: true,
   forceHttps: false, publicOrigin: '',
   noticeEnabled: true, noticeItems: '',
+  // 服务监听（基础设置上方独立面板展示与修改）
+  bindHost: '127.0.0.1', bindPort: 18080,
+  // 2026-12 新增：服务端口/关联 IP 由 /api/admin/service-info 单独加载
 });
+
+/** 绑定 IP 候选项：仅本机 / 所有网卡 / 各网卡 IP；自定义输入也追加进下拉以便回显 */
+const hostOptions = computed(() => {
+  const list = service.hostOptions?.length ? [...service.hostOptions] : [
+    { value: '127.0.0.1', label: '仅本机（127.0.0.1）', hint: '只允许本机访问，最安全' },
+    { value: '0.0.0.0', label: '所有网卡（0.0.0.0）', hint: '局域网内其他设备可通过本机 IP 访问' },
+  ];
+  if (form.bindHost && !list.some((o) => o.value === form.bindHost)) {
+    list.push({ value: form.bindHost, label: `自定义 ${form.bindHost}`, hint: '需为本机已配置的网卡 IP' });
+  }
+  return list;
+});
+
+async function loadService() {
+  serviceLoading.value = true;
+  try {
+    const data = await api.admin.serviceInfo();
+    const svc = data.service || {};
+    // 嵌套对象显式合并，避免浅拷贝丢失 envLocked 默认值
+    Object.assign(service, svc, {
+      envLocked: svc.envLocked || { host: false, port: false },
+      envValues: svc.envValues || { host: '', port: '' },
+      configured: svc.configured || { host: '', port: 0 },
+      urls: svc.urls || [],
+    });
+    // 被环境变量锁定项直接显示生效值（禁用态），其余显示已保存配置
+    const cfgHost = service.envLocked.host ? (service.envValues.host || svc.host) : (svc.configured?.host || svc.host);
+    const cfgPort = service.envLocked.port ? Number(service.envValues.port) || svc.port : (Number(svc.configured?.port) || svc.port);
+    form.bindHost = cfgHost || '127.0.0.1';
+    form.bindPort = cfgPort || 18080;
+  } catch { /* 拦截器已提示 */ } finally { serviceLoading.value = false; }
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    ElMessage.success('已复制到剪贴板');
+  } catch {
+    // 剪贴板不可用时降级为可选中提示
+    ElMessageBox.alert(text, '请手动复制', { confirmButtonText: '知道了' }).catch(() => {});
+  }
+}
 
 async function load() {
   try {
@@ -273,11 +371,26 @@ async function save() {
       smtpFrom: form.smtpFrom, emailOtpLogin: form.emailOtpLogin ? '1' : '0',
       forceHttps: form.forceHttps ? '1' : '0', publicOrigin: form.publicOrigin,
       noticeEnabled: form.noticeEnabled ? '1' : '0', noticeItems: form.noticeItems,
+      // 服务监听：端口 / 绑定 IP（保存后后端会尝试热切换并返回新访问地址）
+      bindHost: form.bindHost, bindPort: form.bindPort,
       ...(form.smtpPass ? { smtpPass: form.smtpPass } : {}),
+    }).then((res) => {
+      // 端口或绑定 IP 已切换：跳转到新地址继续使用（换主机名需重新登录）
+      const svc = res?.service;
+      if (svc?.changed && svc.targetUrl) {
+        const targetHost = new URL(svc.targetUrl).hostname;
+        const sameHost = targetHost === location.hostname;
+        const next = `${svc.targetUrl}${sameHost ? '/admin/settings' : '/login'}`;
+        ElMessage.success(sameHost
+          ? `服务监听已切换至 ${svc.targetUrl}，正在刷新页面…`
+          : `服务监听已切换至 ${svc.targetUrl}，请在新地址重新登录…`);
+        setTimeout(() => { location.href = next; }, svc.samePort ? 1000 : 600);
+        return;
+      }
+      ElMessage.success('设置已保存');
+      return Promise.all([load(), loadService()]);
     });
-    ElMessage.success('设置已保存');
-    await load();
-  } catch { /* ignore */ } finally { saving.value = false; }
+  } catch { /* 错误提示由请求拦截器统一弹出 */ } finally { saving.value = false; }
 }
 
 async function uploadTls() {
@@ -336,9 +449,32 @@ async function testMail() {
   } catch { /* 错误提示由请求拦截器统一弹出 */ } finally { mailTesting.value = false; }
 }
 
-onMounted(load);
+onMounted(() => {
+  // 服务监听信息与其余设置并行加载；监听表单字段仅由 loadService 填充，避免竞态覆盖
+  loadService();
+  load();
+});
 </script>
 
 <style scoped>
 .save-bar { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border, #e5e7eb); }
+/* 服务访问面板（系统设置页顶部常驻） */
+.service-card { margin-bottom: 16px; }
+.service-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.service-head-title { font-weight: 650; color: var(--text-primary, #1f2937); }
+.service-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+@media (min-width: 720px) {
+  .service-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; }
+}
+.service-label { font-size: 12px; font-weight: 600; color: var(--text-secondary, #6b7280); margin-bottom: 8px; }
+.service-url-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.service-url-text {
+  font-size: 12px; padding: 3px 8px; border-radius: 6px; background: var(--bg-surface-2, #f3f4f6);
+  color: var(--text-primary, #111827); word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.service-note { font-size: 11px; color: var(--text-tertiary, #9ca3af); margin-top: 6px; word-break: break-all; }
+.service-hint { width: 100%; margin-top: 4px; font-size: 12px; line-height: 1.5; }
+.service-form :deep(.el-form-item__content) { flex-wrap: wrap; }
+.host-opt { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.host-opt small { color: var(--text-tertiary, #9ca3af); font-size: 11px; }
 </style>

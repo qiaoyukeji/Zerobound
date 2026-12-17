@@ -1,80 +1,268 @@
 // 零界零信任WebVPN · Tauri 桌面启动器
-// 职责：启动内置 Node 后端 sidecar → 探测就绪 → 打开本地 WebView 窗口 → 退出时优雅关闭后端。
+// 职责：
+//   1. 单实例保护（本地回环端口占位，重复启动只唤醒已有窗口）；
+//   2. 启动内置 Node 后端 sidecar（不再固定传 PORT/HOST，由后端读后台配置并写 runtime.json）；
+//   3. 右下角系统托盘图标：展示运行状态与当前监听地址，提供打开窗口/浏览器打开/退出菜单；
+//   4. 关闭主窗口默认最小化到托盘；托盘「退出」才真正结束后端；
+//   5. 监听后台端口/IP 热切换（runtime.json 变化时自动更新托盘并让窗口跟随跳转）。
 
-use std::net::{SocketAddr, TcpStream};
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use tauri::path::BaseDirectory;
-use tauri::Manager;
+use serde::Deserialize;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
 
-/// 保存后端子进程句柄，供退出时回收
+/// 单实例占位端口（仅本机回环，不对外监听业务流量）
+const INSTANCE_LOCK_PORT: u16 = 47831;
+/// 重复启动时发送给已有实例的唤醒指令
+const SHOW_MAGIC: &[u8] = b"zerobound-show";
+
+/// 全局 AppHandle：供单实例监听线程唤醒主窗口
+static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+
+/// 后端起停与托盘状态
 struct BackendState {
     child: Mutex<Option<CommandChild>>,
+    runtime_file: PathBuf,
+    status_item: Mutex<Option<MenuItem<tauri::Wry>>>,
 }
 
-/// 向系统申请一个空闲端口，避免与已占用端口（如开发用的 8080）冲突
-fn pick_free_port() -> u16 {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("无法申请空闲端口");
-    listener.local_addr().unwrap().port()
+/// 后端写入的运行时信息（与 server/src/service.js 的 writeRuntime 对应）
+#[allow(dead_code)]
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+struct RuntimeInfo {
+    host: String,
+    port: u16,
+    scheme: String,
+    connect_host: String,
+    url: String,
 }
 
-/// 轮询等待后端 HTTP 服务就绪（最多 ~15 秒）
-fn wait_until_ready(port: u16, timeout_ms: u64) -> bool {
-    let addr: SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
-    let start = std::time::Instant::now();
-    while start.elapsed().as_millis() < timeout_ms as u128 {
-        if TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok() {
-            // 端口已监听，稍作等待确保 Express 完成初始化
-            thread::sleep(Duration::from_millis(150));
-            return true;
-        }
-        thread::sleep(Duration::from_millis(200));
+fn read_runtime(path: &PathBuf) -> Option<RuntimeInfo> {
+    let text = fs::read_to_string(path).ok()?;
+    let info: RuntimeInfo = serde_json::from_str(&text).ok()?;
+    if info.url.is_empty() || info.connect_host.is_empty() || info.port == 0 {
+        return None;
     }
-    false
+    Some(info)
+}
+
+/// 轮询等待后端写出可用的 runtime.json（最多 timeout_ms）
+fn wait_runtime(path: &PathBuf, timeout_ms: u64) -> Option<RuntimeInfo> {
+    let start = Instant::now();
+    while start.elapsed().as_millis() < timeout_ms as u128 {
+        if let Some(info) = read_runtime(path) {
+            return Some(info);
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+    None
+}
+
+/// 单实例保护：成功占位返回 true；已有实例则发送唤醒信号并返回 false
+fn claim_single_instance() -> bool {
+    match TcpListener::bind(("127.0.0.1", INSTANCE_LOCK_PORT)) {
+        Ok(listener) => {
+            thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let mut s = stream;
+                    let mut buf = [0u8; 32];
+                    if let Ok(n) = s.read(&mut buf) {
+                        if buf[..n].starts_with(b"zerobound") {
+                            if let Some(app) = APP_HANDLE.get() {
+                                let app_clone = app.clone();
+                                let _ = app.run_on_main_thread(move || show_main_window(&app_clone));
+                            }
+                        }
+                    }
+                }
+            });
+            true
+        }
+        Err(_) => {
+            // 已有实例在运行：发送唤醒信号后让本进程直接退出
+            if let Ok(mut s) = TcpStream::connect(("127.0.0.1", INSTANCE_LOCK_PORT)) {
+                let _ = s.write_all(SHOW_MAGIC);
+                let _ = s.flush();
+            }
+            false
+        }
+    }
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+}
+
+/// 在默认浏览器中打开当前服务地址（托盘菜单「在浏览器中打开」）
+fn open_in_browser(app: &AppHandle) {
+    let url = app
+        .try_state::<BackendState>()
+        .and_then(|st| read_runtime(&st.runtime_file))
+        .map(|info| format!("{}/login", info.url.trim_end_matches('/')))
+        .unwrap_or_else(|| "http://127.0.0.1:18080/login".to_string());
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(&url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+    }
+}
+
+/// 更新托盘状态：状态栏文字 + 悬停提示（例："运行中 · 127.0.0.1:18080"）
+fn update_status(app: &AppHandle, status: &str, detail: Option<&str>) {
+    let text = match detail {
+        Some(d) if !d.is_empty() => format!("{} · {}", status, d),
+        _ => status.to_string(),
+    };
+    if let Some(state) = app.try_state::<BackendState>() {
+        if let Ok(guard) = state.status_item.lock() {
+            if let Some(item) = guard.as_ref() {
+                let _ = item.set_text(&text);
+            }
+        }
+    }
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(format!("零界零信任WebVPN · {}", text)));
+    }
+}
+
+/// 定位运行时资源目录（绿色版 / MSIX 包 / NSIS 安装目录通用）
+fn locate_resource_dir(app: &AppHandle) -> PathBuf {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("resources").join("app"));
+            candidates.push(dir.join("app"));
+        }
+    }
+    if let Ok(dir) = app.path().resolve("resources/app", tauri::path::BaseDirectory::Resource) {
+        candidates.push(dir);
+    }
+    for c in &candidates {
+        if c.join("server").join("src").join("index.js").exists() {
+            return c.clone();
+        }
+    }
+    candidates
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| PathBuf::from("resources").join("app"))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 已有实例则唤醒它并退出，避免重复启动多个后端共用同一 SQLite 文件
+    if !claim_single_instance() {
+        return;
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        // 关闭窗口时仅隐藏到系统托盘，托盘「退出」才真正结束程序
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             let handle = app.handle().clone();
+            let _ = APP_HANDLE.set(handle.clone());
 
             // 资源目录：随安装包释放的 server 与 web/dist
-            let resource_dir: PathBuf = app
-                .path()
-                .resolve("resources/app", BaseDirectory::Resource)
-                .expect("无法定位应用资源目录");
+            let resource_dir = locate_resource_dir(&handle);
+            let server_entry = resource_dir.join("server").join("src").join("index.js");
+            let static_dir = resource_dir.join("web").join("dist");
 
-            // 数据目录：写入用户AppData，保证持久化且可写（不落在只读安装目录）
+            // 数据目录：写入用户 AppData（绿色 / MSIX 均无需写安装目录）
             let data_dir = app
                 .path()
                 .app_data_dir()
-                .expect("无法定位应用数据目录");
-            std::fs::create_dir_all(&data_dir).ok();
-
-            let server_entry = resource_dir.join("server").join("src").join("index.js");
-            let static_dir = resource_dir.join("web").join("dist");
+                .unwrap_or_else(|_| {
+                    std::env::var("LOCALAPPDATA")
+                        .map(PathBuf::from)
+                        .unwrap_or_else(|_| PathBuf::from("."))
+                        .join("Zerobound")
+                });
+            fs::create_dir_all(&data_dir).ok();
             let db_path = data_dir.join("portal.db");
+            let runtime_file = data_dir.join("runtime.json");
+            // 清理上次运行残留，避免启动时读到过期端口
+            let _ = fs::remove_file(&runtime_file);
 
             if !server_entry.exists() {
                 eprintln!("[ztportal] 后端入口缺失: {:?}", server_entry);
             }
 
-            let port = pick_free_port();
-            let host = "127.0.0.1";
+            // ---------- 系统托盘（右下角图标状态） ----------
+            let status_item = MenuItem::with_id(&handle, "status", "启动中…", false, None::<&str>)?;
+            let show_item = MenuItem::with_id(&handle, "show", "打开主窗口", true, None::<&str>)?;
+            let browser_item = MenuItem::with_id(&handle, "browser", "在浏览器中打开", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(&handle)?;
+            let quit_item = MenuItem::with_id(&handle, "quit", "退出", true, None::<&str>)?;
+            let menu = Menu::with_items(&handle, &[&show_item, &browser_item, &status_item, &sep, &quit_item])?;
 
-            // 以 sidecar 方式启动内置 Node 后端
+            let mut tray_builder = TrayIconBuilder::with_id("main")
+                .tooltip("零界零信任WebVPN · 启动中…")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "show" => show_main_window(app),
+                    "browser" => open_in_browser(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    }
+                    | TrayIconEvent::DoubleClick { .. } => show_main_window(tray.app_handle()),
+                    _ => {}
+                });
+            if let Some(icon) = handle.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            tray_builder.build(&handle)?;
+
+            app.manage(BackendState {
+                child: Mutex::new(None),
+                runtime_file: runtime_file.clone(),
+                status_item: Mutex::new(Some(status_item)),
+            });
+
+            // ---------- 启动内置 Node 后端 sidecar ----------
+            // 不再固定传 PORT/HOST：后端读取后台保存的绑定 IP/端口，
+            // 并把实际监听信息写入 runtime_file 供托盘与窗口使用。
             let sidecar = app.shell().sidecar("node-server")?;
             let (mut rx, child) = sidecar
                 .args([server_entry.to_string_lossy().to_string()])
-                .env("PORT", port.to_string())
-                .env("HOST", host)
+                .env("ZT_DESKTOP", "1")
+                .env("ZT_RUNTIME_FILE", runtime_file.to_string_lossy().to_string())
                 .env("DB_PATH", db_path.to_string_lossy().to_string())
                 .env("STATIC_DIR", static_dir.to_string_lossy().to_string())
                 .env("SECURE_COOKIE", "0")
@@ -82,7 +270,12 @@ pub fn run() {
                 .current_dir(&resource_dir)
                 .spawn()?;
 
-            // 转发后端日志到控制台，便于排障
+            if let Some(state) = handle.try_state::<BackendState>() {
+                *state.child.lock().unwrap() = Some(child);
+            }
+
+            // 转发后端日志；后端意外退出时在托盘提示
+            let log_handle = handle.clone();
             tauri::async_runtime::spawn(async move {
                 use tauri_plugin_shell::process::CommandEvent;
                 while let Some(event) = rx.recv().await {
@@ -93,43 +286,79 @@ pub fn run() {
                         CommandEvent::Stderr(line) => {
                             eprintln!("[backend] {}", String::from_utf8_lossy(&line));
                         }
+                        CommandEvent::Terminated(payload) => {
+                            eprintln!("[ztportal] 后端进程已退出: {:?}", payload.code);
+                            update_status(&log_handle, "后端已停止", None);
+                            break;
+                        }
                         _ => {}
                     }
                 }
             });
 
-            app.manage(BackendState {
-                child: Mutex::new(Some(child)),
-            });
-
-            // 后端就绪后创建主窗口并加载本地地址
+            // ---------- 后端就绪后创建主窗口 ----------
             let ready_handle = handle.clone();
+            let ready_runtime = runtime_file.clone();
             thread::spawn(move || {
-                if wait_until_ready(port, 15_000) {
-                    // 桌面客户端直接进入登录页，避免先停留在产品介绍页
-                    let url = format!("http://{}:{}/login", host, port);
-                    // 单独 clone 一份给闭包捕获，避免与外层 ready_handle（else 分支仍要用）的所有权冲突
-                    let window_handle = ready_handle.clone();
-                    let _ = ready_handle.run_on_main_thread(move || {
-                        match tauri::WebviewWindowBuilder::new(
-                            &window_handle,
-                            "main",
-                            tauri::WebviewUrl::External(url.parse().unwrap()),
-                        )
-                        .title("零界零信任WebVPN · 应用安全接入门户")
-                        .inner_size(1280.0, 820.0)
-                        .min_inner_size(940.0, 620.0)
-                        .center()
-                        .resizable(true)
-                        .build()
-                        {
-                            Ok(_) => {}
-                            Err(e) => eprintln!("[ztportal] 创建窗口失败: {}", e),
-                        }
-                    });
-                } else {
-                    eprintln!("[ztportal] 后端启动超时，请查看日志");
-                    let _ = ready_handle.exit(1);
+                match wait_runtime(&ready_runtime, 20_000) {
+                    Some(info) => {
+                        let detail = format!("{}:{}", info.connect_host, info.port);
+                        update_status(&ready_handle, "运行中", Some(&detail));
+                        let url = format!("{}/login", info.url.trim_end_matches('/'));
+                        let window_handle = ready_handle.clone();
+                        let _ = ready_handle.run_on_main_thread(move || {
+                            match WebviewWindowBuilder::new(
+                                &window_handle,
+                                "main",
+                                WebviewUrl::External(url.parse().unwrap()),
+                            )
+                            .title("零界零信任WebVPN · 应用安全接入门户")
+                            .inner_size(1280.0, 820.0)
+                            .min_inner_size(940.0, 620.0)
+                            .center()
+                            .resizable(true)
+                            .build()
+                            {
+                                Ok(_) => {}
+                                Err(e) => eprintln!("[ztportal] 创建窗口失败: {}", e),
+                            }
+                        });
+
+                        // 监听 runtime.json 变化：后台热切换端口/IP 后更新托盘并让窗口跳到新地址
+                        let watch_handle = ready_handle.clone();
+                        let watch_runtime = ready_runtime.clone();
+                        thread::spawn(move || {
+                            let mut last_url = info.url.clone();
+                            let mut last_detail = detail;
+                            loop {
+                                thread::sleep(Duration::from_millis(1200));
+                                let Some(rt) = read_runtime(&watch_runtime) else { continue };
+                                let detail = format!("{}:{}", rt.connect_host, rt.port);
+                                if detail != last_detail {
+                                    last_detail = detail.clone();
+                                    update_status(&watch_handle, "运行中", Some(&detail));
+                                }
+                                if rt.url != last_url {
+                                    last_url = rt.url.clone();
+                                    let nav = format!("{}/login", rt.url.trim_end_matches('/'));
+                                    let app_for_nav = watch_handle.clone();
+                                    let _ = watch_handle.run_on_main_thread(move || {
+                                        if let Ok(parsed) = nav.parse() {
+                                            if let Some(win) = app_for_nav.get_webview_window("main") {
+                                                let _ = win.navigate(parsed);
+                                                let _ = win.show();
+                                            }
+                                        }
+                                    });
+                                }
+                            }
+                        });
+                    }
+                    None => {
+                        eprintln!("[ztportal] 后端启动超时，请查看日志");
+                        update_status(&ready_handle, "后端启动超时", None);
+                        ready_handle.exit(1);
+                    }
                 }
             });
 

@@ -1,6 +1,6 @@
 {
   "name": "ztportal-desktop",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "零界零信任WebVPN · 应用安全接入门户 Tauri 桌面客户端",
   "scripts": {
@@ -12,7 +12,8 @@
     "build:portable": "node scripts/build-portable.js",
     "build:portable-exe": "node scripts/build-portable-exe.js",
     "build:all": "node scripts/build-desktop.js --no-install --portable",
-    "check:env": "node scripts/build-desktop.js --check"
+    "check:env": "node scripts/build-desktop.js --check",
+    "build:msix": "node scripts/build-msix.js"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

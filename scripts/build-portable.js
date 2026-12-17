@@ -53,10 +53,17 @@ function main() {
     fail('未找到运行时资源，请先执行 node scripts/prepare-tauri-resources.js');
   }
 
-  // 清理旧目录（仅本脚本产物目录，安全范围明确）
+  // 说明：不递归删除输出目录（大批量删除会触发宿主安全策略）；
+  // 改为增量覆盖：清理旧版遗留的 node-server-*.exe（sidecar 现统一命名为 node-server.exe），
+  // 其余资源文件逐层覆盖更新；全新版本号对应全新目录，不存在串版本污染。
   fs.mkdirSync(OUT_ROOT, { recursive: true });
-  if (fs.existsSync(OUT_DIR)) fs.rmSync(OUT_DIR, { recursive: true, force: true });
-  fs.mkdirSync(OUT_DIR, { recursive: true });
+  if (fs.existsSync(OUT_DIR)) {
+    for (const f of fs.readdirSync(OUT_DIR)) {
+      if (/^node-server-.*\.exe$/i.test(f)) fs.rmSync(path.join(OUT_DIR, f), { force: true });
+    }
+  } else {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+  }
   log(`输出目录: ${OUT_DIR}`);
 
   // 主程序与 sidecar
@@ -66,8 +73,10 @@ function main() {
     ? fs.readdirSync(binDir).filter((f) => f.startsWith('node-server-') && /\.exe$/i.test(f))
     : [];
   if (!sidecars.length) fail('未找到 node-server sidecar，请先执行 prepare-tauri-resources.js');
-  for (const s of sidecars) fs.copyFileSync(path.join(binDir, s), path.join(OUT_DIR, s));
-  log(`已复制主程序与 ${sidecars.length} 个 sidecar`);
+  // 关键：Tauri 运行时按 `node-server.exe` 解析 sidecar（不带平台三元组后缀）。
+  // 打包器（NSIS/MSIX）会自动去掉三元组；绿色版脚本需自行重命名，否则启动时报「系统找不到指定的文件」。
+  fs.copyFileSync(path.join(binDir, sidecars[0]), path.join(OUT_DIR, 'node-server.exe'));
+  log(`已复制主程序与 sidecar（重命名为 node-server.exe）`);
 
   // 运行时资源（后端 + 前端产物）
   copyDir(RESOURCES, path.join(OUT_DIR, 'resources', 'app'));
@@ -93,7 +102,7 @@ function main() {
     '',
     '目录说明：',
     '  ztportal.exe                 主程序（内嵌 WebView）',
-    '  node-server-*.exe            Node 后端',
+    '  node-server.exe              Node 后端',
     '  resources/app/server         后端源码与依赖',
     '  resources/app/web/dist       前端静态产物',
     '',

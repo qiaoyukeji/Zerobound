@@ -21,6 +21,7 @@ const express = require('express');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const config = require('./config');
+const service = require('./service');
 const apiRouter = require('./api');
 const { createProxyHandler, createUpgradeHandler } = require('./proxy');
 const { engine, getSetting } = require('./db');
@@ -94,7 +95,7 @@ app.use((req, res, next) => {
   if (isSecure) return next();
   const origin = normalizeOrigin(getSetting('public_origin'));
   if (!origin && !tls) return next(); // 未配置域名且无证书：跳过跳转，防止死循环
-  const host = origin || req.headers.host || `localhost:${config.port}`;
+  const host = origin || req.headers.host || `localhost:${service.current().port}`;
   return res.redirect(301, `https://${host}${req.originalUrl}`);
 });
 
@@ -136,34 +137,47 @@ app.use((err, req, res, next) => {
   return res.status(500).type('text').send('服务器内部错误');
 });
 
-let server;
-if (tls) {
-  server = https.createServer({ cert: tls.cert, key: tls.key }, app);
-  logger.info('start', `HTTPS 已启用（证书来源：${tls.source}）`);
-} else {
-  server = http.createServer(app);
-  logger.info('start', 'HTTP 模式（如需 HTTPS：配置 HTTPS_CERT/HTTPS_KEY 环境变量，或在后台「传输安全」粘贴证书）');
-}
-if (getSetting('force_https') === '1') {
-  logger.info('start', `强制 HTTPS 跳转已开启${tls ? '' : '（未检测到证书，仅当配置了对外域名时对来自代理的明文请求跳转）'}`);
-}
+// 监听地址/端口：显式环境变量 > 后台设置（bind_host/bind_port）> 模式默认值
+// （桌面客户端默认 127.0.0.1:18080；服务器部署默认 0.0.0.0:8080）
+const initialHost = config.hostEnv || getSetting('bind_host')
+  || (config.desktop ? '127.0.0.1' : '0.0.0.0');
+const initialPort = Number.parseInt(config.portEnv || getSetting('bind_port') || '', 10)
+  || (config.desktop ? 18080 : 8080);
 
 // WebSocket 升级请求不经过 Express 中间件栈，单独挂载并复用代理鉴权
 const upgradeHandler = createUpgradeHandler(proxyHandler);
-server.on('upgrade', upgradeHandler);
 
-server.listen(config.port, config.host, () => {
-  const scheme = tls ? 'https' : 'http';
-  logger.info('start', `零界零信任WebVPN · 应用安全接入门户已启动: ${scheme}://${config.host}:${config.port}`);
+// 启动监听并注册升级处理器（service 内部负责端口占用顺延/热切换/runtime.json）
+service.start({
+  app,
+  tlsOptions: tls ? { cert: tls.cert, key: tls.key } : null,
+  host: initialHost,
+  port: initialPort,
+  onUpgrade: upgradeHandler,
+  runtimeFile: config.runtimeFile,
+  desktop: config.desktop,
+}).then((info) => {
+  logger.info('start', `零界零信任WebVPN · 应用安全接入门户已启动: ${info.url}（监听 ${info.host}:${info.port}）`);
   logger.info('start', `数据库引擎: ${engine}`);
   logger.debug('start', `数据库: ${config.dbPath}`);
   logger.debug('start', `前端目录: ${config.staticDir}`);
+  for (const item of info.urls) logger.info('start', `访问地址 · ${item.label}: ${item.url}`);
+  if (config.hostEnv || config.portEnv) {
+    logger.info('start', `监听参数由环境变量固定：HOST=${config.hostEnv || '(未设置)'} PORT=${config.portEnv || '(未设置)'}（后台不可修改）`);
+  }
   logger.info('start', '增强模块: MFA / 访问策略 / 水印 / 脱敏 / SSO代填 / WebSocket / 告警 / 传输安全 / 代理 Header');
+}).catch((err) => {
+  const msg = err?.code === 'EADDRINUSE'
+    ? `端口 ${initialPort} 已被占用`
+    : (err?.code === 'EACCES' ? `没有权限监听 ${initialHost}:${initialPort}` : (err?.message || '未知错误'));
+  logger.error('start', `服务启动失败: ${msg}`);
+  console.error(`[start] 服务启动失败: ${msg}（监听 ${initialHost}:${initialPort}）`);
+  process.exit(1);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     logger.info('stop', '正在关闭服务...');
-    server.close(() => process.exit(0));
+    service.stop().finally(() => process.exit(0));
   });
 }

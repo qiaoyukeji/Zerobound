@@ -39,7 +39,8 @@
 | 审计与告警 | 登录日志、应用访问日志、运行日志（分级 + 文件）、CSV 导出；登录失败/高频访问等告警，支持 Webhook（企业微信）与邮件通知 |
 | 传输安全 | 可选 HTTPS（环境变量或后台粘贴证书）、强制 HTTPS 跳转、安全 Cookie |
 | 体验 | Vue3 + Element Plus + TDesign 双组件库，Fluent 设计令牌，浅/深主题，高 DPI 与无障碍适配 |
-| 客户端 | Tauri v2 桌面壳，内嵌 Node sidecar，随机端口，加载本地回环地址 |
+| 客户端 | Tauri v2 桌面壳，内嵌 Node sidecar，默认 `127.0.0.1:18080`、加载本地回环；托盘图标实时显示服务状态、单实例、关闭最小化托盘；支持绿色免安装（目录 / 单文件 EXE / MSIX） |
+| 服务访问配置 | 后台可视化设置监听端口与绑定 IP（仅本机 / 所有网卡 / 指定网卡 IP），热切换并自动回滚；登录页、门户页、后台顶栏展示当前访问地址与端口 |
 
 ## 三、技术栈
 
@@ -48,8 +49,8 @@
 | 后端 | Node.js 22 + Express 4 + http-proxy-middleware 3 + helmet + cookie-parser + svg-captcha |
 | 存储 | SQLite（优先 `better-sqlite3`，不可用时回退 Node 内置 `node:sqlite`），WAL 模式 |
 | 前端 | Vue 3 + Vite 6 + Vue Router 4 + Element Plus + TDesign Vue Next |
-| 桌面端 | Tauri v2（Rust 启动器 + Node sidecar + NSIS 安装包） |
-| 测试 | 8 组 Node 端到端脚本（smoke / functional / phase2 / https / proxy-enhance / password-policy / logger / grant-path） |
+| 桌面端 | Tauri v2（Rust 启动器 + Node sidecar + 托盘/单实例；NSIS 安装包 / 绿色版 / MSIX） |
+| 测试 | 11 组 Node 端到端脚本（smoke / functional / phase2 / https / proxy-enhance / password-policy / logger / grant-path / security / email-otp / service） |
 
 详细实现原理见 [`ARCHITECTURE.md`](ARCHITECTURE.md)。
 
@@ -83,6 +84,8 @@
 │   ├── build-desktop.js          # 一键构建：工具链 + 资源 + Tauri 打包
 │   ├── build-portable.js         # Windows 目录绿色版
 │   ├── build-portable-exe.js     # 单文件自解压 EXE
+│   ├── build-msix.js             # MSIX 打包（微软商店提交 / 绿色免安装）
+│   ├── msix-assets.ps1           # MSIX 商店图标生成
 │   ├── sfx-launcher.rs           # Rust 零依赖自解压 stub
 │   ├── generate-icons.js         # 生成应用图标（零依赖）
 │   └── prepare-tauri-resources.js# 打包前拷贝前后端产物
@@ -93,7 +96,7 @@
 │   ├── 二期功能说明.html         # 二期对标功能说明
 │   ├── 功能测试与优化报告.html   # 一轮功能测试记录
 │   └── 功能完善度对照报告.html   # 功能对照检查
-└── dist-portable/                # 绿色版产物（gitignore，不入仓库）
+└── dist-portable/ · dist-msix/   # 绿色版与 MSIX 产物（gitignore，不入仓库）
 ```
 
 ## 五、快速开始
@@ -125,7 +128,8 @@ npm run dev
 - **零信任增强**：TOTP 双因素 + 恢复码 + 可信设备、IP/CIDR/时段访问策略、网页水印、数据脱敏、SSO 表单代填。
 - **审计与运维**：登录/访问/运行三类日志、分级日志 + 文件日志、CSV 导出、异常行为告警与通知。
 - **传输安全**：可选 HTTPS（后台粘贴证书或环境变量）、强制 HTTPS 跳转。
-- **桌面客户端**：Tauri v2 封装，随机端口启动本地服务并内嵌 WebView，NSIS 安装包 + Windows 绿色版。
+- **桌面客户端**：Tauri v2 封装，默认 `127.0.0.1:18080` 启动本地服务并内嵌 WebView；托盘图标显示运行状态、单实例、关闭最小化到托盘；提供绿色版目录 / 单文件 EXE / MSIX（免安装，下载即运行，可上架微软商店）。
+- **服务端口与绑定 IP 可配**：管理后台「系统设置 → 服务访问」可修改监听端口与绑定 IP 并热生效，展示所有可访问地址；登录页、门户与后台顶栏同步展示当前访问地址。
 - **门户分区与分类**：门户将"通知公告"与"内网应用"分区展示，应用可按后台自定义分类分组；公告支持富文本编辑与置顶。
 
 > 关于"能代理哪些应用、不支持哪些、后续可增强什么"，详见 [PROXY-SUPPORT.md](PROXY-SUPPORT.md)（代理能力矩阵）。

@@ -5,6 +5,7 @@ const https = require('node:https');
 const express = require('express');
 const router = express.Router();
 const config = require('./config');
+const service = require('./service');
 const { db, getSetting, setSetting, nowSec, transaction } = require('./db');
 const {
   issueCaptcha, verifyCaptcha, createSession, getSessionUser, destroySession,
@@ -93,7 +94,15 @@ router.get('/version', (req, res) => {
     brand: '零界零信任WebVPN',
     product: '零信任 WebVPN 应用门户',
     edition: '企业增强版',
-    buildDate: '2026-12-16',
+    buildDate: '2026-12-17',
+  });
+});
+
+router.get('/service-info', (req, res) => {
+  // 公共信息：登录页/门户页展示当前服务端口与协议（不含局域网 IP 列表等细节）
+  const snap = service.snapshot();
+  ok(res, {
+    service: { scheme: snap.scheme, host: snap.host, port: snap.port, desktop: snap.desktop },
   });
 });
 
@@ -1277,6 +1286,8 @@ const SETTING_MAP = {
   publicOrigin: 'public_origin',
   noticeEnabled: 'notice_enabled',
   noticeItems: 'notice_items',
+  bindHost: 'bind_host',
+  bindPort: 'bind_port',
 };
 
 // 每项设置的类型与合法范围。校验失败应拒绝写入，避免脏配置破坏登录/锁定链路。
@@ -1309,6 +1320,9 @@ const SETTING_RULES = {
   publicOrigin: { type: 'str', min: 0, max: 253 },
   noticeEnabled: { type: 'enum', values: ['0', '1'] },
   noticeItems: { type: 'str', min: 0, max: 4000 },
+  // 服务监听：绑定 IP（IPv4 / localhost）与端口（1024–65535，避免特权端口）
+  bindHost: { type: 'host' },
+  bindPort: { type: 'int', min: 1024, max: 65535 },
 };
 
 function validateSetting(apiKey, raw) {
@@ -1317,6 +1331,10 @@ function validateSetting(apiKey, raw) {
   const value = String(raw ?? '');
   if (rule.type === 'enum') {
     return rule.values.includes(value) ? { ok: true, value } : { ok: false };
+  }
+  if (rule.type === 'host') {
+    if (!service.isValidHost(value)) return { ok: false };
+    return { ok: true, value: service.normalizeHost(value) };
   }
   if (rule.type === 'str') {
     return value.length >= rule.min && value.length <= rule.max
@@ -1342,6 +1360,31 @@ router.get('/admin/settings', (req, res) => {
   settings.tlsKeyConfigured = Boolean(String(getSetting('https_key') || '').trim());
   settings.tlsEnvConfigured = Boolean(config.httpsCert && config.httpsKey);
   ok(res, { settings });
+});
+
+// ---------- 后台：服务监听信息（端口 / 绑定 IP / 访问地址） ----------
+router.get('/admin/service-info', (req, res) => {
+  const snap = service.snapshot();
+  ok(res, {
+    service: {
+      ...snap,
+      // 环境变量显式指定的项在后台锁定，前端禁用编辑
+      envLocked: { host: Boolean(config.hostEnv), port: Boolean(config.portEnv) },
+      envValues: { host: config.hostEnv || '', port: config.portEnv || '' },
+      configured: {
+        host: getSetting('bind_host') || (snap.desktop ? '127.0.0.1' : '0.0.0.0'),
+        port: safeInt(getSetting('bind_port'), snap.port),
+      },
+      defaults: { desktopHost: '127.0.0.1', desktopPort: 18080, serverHost: '0.0.0.0', serverPort: 8080 },
+      hostOptions: [
+        { value: '127.0.0.1', label: '仅本机（127.0.0.1）', hint: '只允许本机访问，最安全（桌面版默认）' },
+        { value: '0.0.0.0', label: '所有网卡（0.0.0.0）', hint: '局域网内其他设备可通过本机 IP 访问' },
+        ...snap.lanIps.map((it) => ({
+          value: it.address, label: `指定网卡 ${it.address}（${it.name}）`, hint: '仅监听该网卡地址',
+        })),
+      ],
+    },
+  });
 });
 
 // 证书 PEM 文本基础校验：必须含 BEGIN/END 标记，长度受限
@@ -1372,7 +1415,7 @@ router.delete('/admin/settings/tls', (req, res) => {
   ok(res, { restartRequired: true });
 });
 
-router.put('/admin/settings', (req, res) => {
+router.put('/admin/settings', async (req, res) => {
   const pending = {};
   for (const [apiKey, dbKey] of Object.entries(SETTING_MAP)) {
     if (req.body?.[apiKey] === undefined) continue;
@@ -1382,6 +1425,46 @@ router.put('/admin/settings', (req, res) => {
     if (!result.ok) return fail(res, 400, `设置项 ${apiKey} 的值不合法`);
     pending[dbKey] = result.value;
   }
+
+  // ---- 服务监听（绑定 IP / 端口）变更：校验环境变量锁定并尝试热切换 ----
+  const body = req.body || {};
+  let bindResult = null;
+  let oldHostBeforeSwitch = '';
+  if (body.bindHost !== undefined || body.bindPort !== undefined) {
+    const storedHost = service.normalizeHost(getSetting('bind_host'))
+      || (config.desktop ? '127.0.0.1' : '0.0.0.0');
+    const storedPort = safeInt(getSetting('bind_port'), config.desktop ? 18080 : 8080);
+    const wantHost = body.bindHost !== undefined ? pending.bind_host : storedHost;
+    const wantPort = body.bindPort !== undefined ? safeInt(pending.bind_port, storedPort) : storedPort;
+
+    // 环境变量显式指定的项不可在后台改动；提交值等于环境变量或库内原值均视为未修改
+    if (config.hostEnv) {
+      const envHost = service.normalizeHost(config.hostEnv);
+      if (wantHost !== storedHost && wantHost !== envHost) {
+        return fail(res, 409, '监听地址由环境变量 HOST 固定，后台不可修改');
+      }
+      if (pending.bind_host !== undefined) pending.bind_host = storedHost; // 锁定项不落库
+    }
+    if (config.portEnv) {
+      const envPort = safeInt(config.portEnv, 0);
+      if (wantPort !== storedPort && wantPort !== envPort) {
+        return fail(res, 409, '监听端口由环境变量 PORT 固定，后台不可修改');
+      }
+      if (pending.bind_port !== undefined) pending.bind_port = storedPort;
+    }
+
+    // 实际生效目标：环境变量优先
+    const desiredHost = service.normalizeHost(config.hostEnv) || wantHost;
+    const desiredPort = safeInt(config.portEnv, 0) || wantPort;
+    const cur = service.current();
+    if (desiredHost !== cur.host || desiredPort !== cur.port) {
+      const result = await service.rebind({ host: desiredHost, port: desiredPort });
+      if (!result.ok) return fail(res, 400, result.error || '监听地址切换失败');
+      bindResult = result;
+      oldHostBeforeSwitch = cur.host;
+    }
+  }
+
   for (const [dbKey, value] of Object.entries(pending)) setSetting(dbKey, value);
   if (pending.log_level !== undefined || pending.file_log_enabled !== undefined) {
     configure({
@@ -1389,6 +1472,40 @@ router.put('/admin/settings', (req, res) => {
       fileEnabled: getSetting('file_log_enabled') === '1',
     });
     logger.info('settings', `运行日志配置已更新：level=${getSetting('log_level')}, file=${getSetting('file_log_enabled')}`);
+  }
+
+  // 同端口换绑定 IP：等本次响应完整发出后再切换；失败自动回滚并恢复旧设置
+  if (bindResult?.samePort) {
+    const nextHost = bindResult.pendingHost;
+    const oldHost = oldHostBeforeSwitch || service.current().host;
+    res.once('finish', () => {
+      setTimeout(async () => {
+        const switched = await service.switchHostOnSamePort(nextHost, oldHost);
+        if (!switched.ok) {
+          setSetting('bind_host', oldHost);
+          logger.error('service', `监听地址切换失败，已回滚为 ${oldHost}: ${switched.error}`);
+          alert.raise({
+            type: 'service_bind_failed', severity: 'warning', title: '服务监听地址切换失败',
+            detail: `切换至 ${nextHost} 失败，已回滚为 ${oldHost}：${switched.error}`,
+            username: req.user?.username || 'system', ip: '',
+          });
+        } else {
+          logger.info('service', `服务监听地址已切换为 ${switched.host}:${service.current().port}（${bindResult.targetUrl}）`);
+        }
+      }, 220);
+    });
+  } else if (bindResult?.changed) {
+    logger.info('service', `服务监听已切换为 ${bindResult.targetUrl}（旧端口稍后释放）`);
+  }
+
+  if (bindResult) {
+    return ok(res, {
+      service: {
+        changed: Boolean(bindResult.changed),
+        samePort: Boolean(bindResult.samePort),
+        targetUrl: bindResult.targetUrl,
+      },
+    });
   }
   ok(res);
 });

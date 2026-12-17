@@ -82,7 +82,12 @@
         <t-button variant="text" block style="margin-top:4px" @click="backToPassword">返回重新登录</t-button>
       </t-form>
 
-      <div class="login-footer">请通过单位统一入口访问 · 禁止共享账号</div>
+      <div class="login-footer">
+        请通过单位统一入口访问 · 禁止共享账号
+        <div v-if="serviceInfo.port" class="login-service">
+          访问地址 {{ currentOrigin }} · 服务端口 {{ serviceInfo.port }}（{{ serviceInfo.scheme.toUpperCase() }}）
+        </div>
+      </div>
       <VersionInfo variant="footer" />
     </div>
   </div>
@@ -124,12 +129,32 @@ const sendingMail = ref(false);
 const mailSent = ref(false);
 const mailCooldown = ref(0);
 let cooldownTimer = null;
+// 当前服务监听信息（端口/协议）与当前页面访问来源，显示在登录页底部
+const serviceInfo = reactive({ port: 0, scheme: 'http', host: '', desktop: false });
+const currentOrigin = typeof location !== 'undefined' ? location.origin : '';
 
+function readCookie(name) {
+  const target = `${name}=`;
+  for (const part of document.cookie.split(';')) {
+    const item = part.trim();
+    if (item.startsWith(target)) {
+      try { return decodeURIComponent(item.slice(target.length)); } catch { return ''; }
+    }
+  }
+  return '';
+}
+
+/**
+ * 设备标识固化在 Cookie（Cookie 按主机名生效、不区分端口）：
+ * 桌面版端口可配置/可能顺延，localStorage 按 origin（含端口）隔离会导致每次启动都变成新设备，
+ * 「信任此设备 30 天」随之失效；改用 Cookie 后跨端口、跨重启保持稳定。
+ */
 function deviceId() {
-  let id = localStorage.getItem('zt_device_id');
+  let id = readCookie('zt_device_id');
   if (!id) {
     id = 'dev-' + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
-    localStorage.setItem('zt_device_id', id);
+    const secure = location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `zt_device_id=${encodeURIComponent(id)}; path=/; max-age=${2 * 365 * 86400}; SameSite=Lax${secure}`;
   }
   return id;
 }
@@ -261,6 +286,10 @@ onMounted(async () => {
     const s = await api.session();
     if (s.settings?.siteName) siteName.value = s.settings.siteName;
   } catch { /* 未登录时忽略 */ }
+  try {
+    const info = await api.serviceInfo();
+    if (info.service) Object.assign(serviceInfo, info.service);
+  } catch { /* 忽略，仅影响底部地址展示 */ }
 });
 </script>
 
@@ -314,4 +343,8 @@ onMounted(async () => {
 .login-brand h1.login-title { margin: 0; }
 .login-brand h1 :deep(.ver-badge) { vertical-align: middle; }
 .login-page :deep(.ver-footer) { padding: 6px 16px 0; }
+.login-service {
+  margin-top: 4px; font-size: 11px; color: var(--text-tertiary, #9ca3af);
+  word-break: break-all; font-variant-numeric: tabular-nums;
+}
 </style>

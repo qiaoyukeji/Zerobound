@@ -32,6 +32,16 @@
           <span class="crumb">{{ crumb }}</span>
         </div>
         <div class="actions">
+          <!-- 管理后台门口常驻展示当前服务监听端口与 IP，点击进入「服务访问」设置 -->
+          <el-tooltip
+            :content="`当前服务监听 ${service.host || '…'}:${service.port || '…'}（${(service.scheme || 'http').toUpperCase()}）· 点击前往设置`"
+            placement="bottom"
+          >
+            <button class="service-chip" type="button" @click="router.push('/admin/settings')">
+              <span class="dot" :class="{ desktop: service.desktop }"></span>
+              <span class="service-chip-text">{{ service.host || '127.0.0.1' }}:{{ service.port || '—' }}</span>
+            </button>
+          </el-tooltip>
           <ThemeSwitcher />
           <el-button text @click="router.push('/portal')">返回门户</el-button>
           <div class="header-user">
@@ -58,6 +68,8 @@ const route = useRoute();
 const router = useRouter();
 const collapsed = ref(false);
 const me = ref(null);
+// 顶部展示当前服务监听地址（端口 / 绑定 IP），来源 /api/admin/service-info
+const service = ref({ scheme: 'http', host: '', port: 0, desktop: false });
 
 const crumb = computed(() => ({
   '/admin': '运行概览',
@@ -81,6 +93,14 @@ function onKey(e) {
 onMounted(() => {
   window.addEventListener('keydown', onKey);
   api.session().then((s) => { me.value = s.user; }).catch(() => {});
+  api.admin.serviceInfo().then((d) => {
+    if (d.service) {
+      service.value = {
+        scheme: d.service.scheme, host: d.service.host,
+        port: d.service.port, desktop: Boolean(d.service.desktop),
+      };
+    }
+  }).catch(() => {});
 });
 onUnmounted(() => window.removeEventListener('keydown', onKey));
 
@@ -107,4 +127,16 @@ async function logout() {
   transition: background var(--dur-1) var(--ease-standard), color var(--dur-1) var(--ease-standard);
 }
 .collapse-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+/* 顶部服务状态胶囊：展示监听 IP:端口，点击跳到系统设置 */
+.service-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--bg-surface-2, #f8fafc);
+  color: var(--text-secondary); font-size: 12px; cursor: pointer;
+  font-variant-numeric: tabular-nums; transition: border-color .15s ease, color .15s ease;
+}
+.service-chip:hover { border-color: var(--brand-400, #60a5fa); color: var(--text-primary); }
+.service-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 2px rgba(16, 185, 129, .18); }
+.service-chip .dot.desktop { background: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, .18); }
+.service-chip-text { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) { .service-chip-text { display: none; } }
 </style>

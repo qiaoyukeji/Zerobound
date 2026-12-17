@@ -113,6 +113,9 @@
     </main>
 
     <footer class="portal-footer">
+      <div v-if="serviceInfo.port" class="portal-service">
+        当前访问地址 {{ currentOrigin }} · 服务端口 {{ serviceInfo.port }}（{{ serviceInfo.scheme.toUpperCase() }}）{{ serviceInfo.desktop ? ' · 桌面客户端' : '' }}
+      </div>
       <VersionInfo variant="footer" />
     </footer>
   </div>
@@ -141,6 +144,10 @@ const user = ref(null);
 const loading = ref(true);
 const notices = ref([]);
 const siteName = ref('零界零信任WebVPN');
+// 服务监听信息（端口/协议）：由 /api/service-info 获取，底部展示当前访问地址
+// 当前页面访问来源（含主机名与端口），供用户/管理员确认所在地址
+const currentOrigin = typeof location !== 'undefined' ? location.origin : '';
+const serviceInfo = ref({ port: 0, scheme: 'http', host: '', desktop: false });
 
 const displayName = computed(() => user.value?.realName || user.value?.username || '用户');
 const initial = computed(() => displayName.value.slice(0, 1).toUpperCase());
@@ -222,11 +229,14 @@ const groupedApps = computed(() => {
 
 async function load() {
   try {
-    const [a, s] = await Promise.all([api.myApps(), api.session()]);
+    const [a, s, svc] = await Promise.all([
+      api.myApps(), api.session(), api.serviceInfo().catch(() => ({})),
+    ]);
     apps.value = a.apps || [];
     categories.value = a.categories || [];
     user.value = s.user;
     if (s.settings?.siteName) siteName.value = s.settings.siteName;
+    if (svc.service) serviceInfo.value = svc.service;
     notices.value = buildNotices(s);
   } catch { /* 已由拦截器处理 */ } finally {
     loading.value = false;
@@ -327,6 +337,10 @@ onMounted(load);
 
 /* 复用主题中的应用卡片样式（theme.css 定义 .app-grid/.app-card 等） */
 .portal-footer { border-top: 1px solid var(--border-subtle, #eceff5); margin-top: 24px; }
+.portal-service {
+  text-align: center; font-size: 12px; color: var(--text-tertiary, #9ca3af);
+  padding: 12px 16px 0; word-break: break-all; font-variant-numeric: tabular-nums;
+}
 
 @media (max-width: 760px) {
   .brand-category, .brand-divider, .user-name { display: none; }
