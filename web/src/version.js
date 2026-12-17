@@ -22,7 +22,7 @@ export const PRODUCT_DISPLAY = PRODUCT_NAME;
 /** 品牌标语 */
 export const BRAND_SLUGAN = '以零信任重建访问边界';
 
-export const VERSION = '2.2.0';
+export const VERSION = '2.3.0';
 export const EDITION = '企业增强版';
 export const BUILD_DATE = '2026-12-17';
 

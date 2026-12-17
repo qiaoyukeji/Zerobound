@@ -33,6 +33,8 @@ process.env.ZT_RUNTIME_FILE = RUNTIME;
 const db = require('./src/db').db;
 const { hashPassword } = require('./src/util');
 db.prepare("UPDATE settings SET value = '0' WHERE key = 'captcha_enabled'").run();
+// 测试夹具：跳过默认管理员首次登录强制改密
+db.prepare("UPDATE users SET must_change_password = 0 WHERE username = 'admin'").run();
 db.prepare(`INSERT INTO users (username, password_hash, real_name, status, is_admin, created_at)
   VALUES (?, ?, ?, 1, 0, ?)`).run('viewer', hashPassword('Viewer@123456'), '普通用户', Math.floor(Date.now() / 1000));
 
@@ -281,6 +283,7 @@ async function loginAdmin(base) {
       const { DatabaseSync } = require('node:sqlite');
       const db2 = new DatabaseSync(DB2);
       db2.exec("UPDATE settings SET value = '0' WHERE key = 'captcha_enabled'");
+      db2.exec("UPDATE users SET must_change_password = 0 WHERE username = 'admin'");
       db2.close();
       BASE = rtL.url;
       const ladmin = await loginAdmin(BASE);

@@ -76,6 +76,8 @@ async function main() {
   require('./src/index');
   const db = new DatabaseSync(DB_PATH);
   db.prepare("UPDATE settings SET value = '0' WHERE key = 'captcha_enabled'").run();
+  // 测试夹具：跳过默认管理员首次登录强制改密
+  db.prepare("UPDATE users SET must_change_password = 0 WHERE username = 'admin'").run();
   db.close();
 
   if (!(await waitPort(PORT))) throw new Error('服务未启动');

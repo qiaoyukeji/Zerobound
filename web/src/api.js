@@ -41,6 +41,8 @@ export const api = {
   version: () => http.get('/version'),
   // 当前服务监听信息（公共）：端口 / 协议 / 是否桌面端，供登录页与门户底部展示
   serviceInfo: () => http.get('/service-info'),
+  // 登录页默认管理员提示：仅当初始管理员尚未完成首次改密时返回账号密码
+  loginHint: () => http.get('/login-hint'),
   captcha: () => http.get('/captcha'),
   login: (data) => http.post('/login', data),
   loginMfa: (data) => http.post('/login/mfa', data),

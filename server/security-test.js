@@ -89,6 +89,8 @@ const cookieOf = (r) => (r.setCookie || '').split(';')[0];
 
     const db = new DatabaseSync(DB_PATH);
     db.prepare("UPDATE settings SET value = '0' WHERE key = 'captcha_enabled'").run();
+    // 测试夹具：跳过默认管理员首次登录强制改密
+    db.prepare("UPDATE users SET must_change_password = 0 WHERE username = 'admin'").run();
 
     const adminLogin = await req('/api/login', { method: 'POST', body: { username: 'admin', password: 'Admin@123456' } });
     const adminCookie = cookieOf(adminLogin);

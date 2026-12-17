@@ -39,11 +39,12 @@
         </el-table-column>
         <el-table-column label="安全" width="140">
           <template #default="{ row }">
+            <el-tag v-if="row.mustChangePassword" size="small" type="warning" style="margin-right:3px">待改密</el-tag>
             <el-tag v-if="row.totpEnabled" size="small" type="success" style="margin-right:3px">MFA</el-tag>
             <el-tag v-if="row.accountType === 'temporary'" size="small" :type="row.accountExpired ? 'danger' : 'warning'">
               {{ row.accountExpired ? '已过期' : '临时' }}
             </el-tag>
-            <span v-if="!row.totpEnabled && row.accountType !== 'temporary'" class="text-muted">-</span>
+            <span v-if="!row.totpEnabled && row.accountType !== 'temporary' && !row.mustChangePassword" class="text-muted">-</span>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100">
@@ -270,8 +271,8 @@ async function resetPassword(row) {
       inputType: 'password', inputPlaceholder: '请输入新密码',
       confirmButtonText: '确定重置', cancelButtonText: '取消',
     });
-    await api.admin.resetPassword(row.id, value);
-    ElMessage.success('密码已重置');
+      await api.admin.resetPassword(row.id, value);
+      ElMessage.success('密码已重置，该用户下次登录须修改密码');
   } catch { /* 用户取消或请求失败 */ }
 }
 

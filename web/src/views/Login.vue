@@ -12,6 +12,17 @@
         <p>零信任 WebVPN 应用门户 · 安全接入内网业务</p>
       </div>
 
+      <!-- 默认管理员提示：仅当初始管理员仍使用默认密码且尚未改密时显示，改密后自动隐藏 -->
+      <div v-if="defaultAdmin && step === 'password'" class="default-admin-tip">
+        <div class="tip-title">首次使用默认管理员账号</div>
+        <div class="tip-row">
+          <span>账号 <code>{{ defaultAdmin.username }}</code></span>
+          <span>密码 <code>{{ defaultAdmin.password }}</code></span>
+          <t-button size="small" variant="outline" @click="fillDefaultAdmin">一键填入</t-button>
+        </div>
+        <div class="tip-note">首次登录后必须修改初始密码，修改完成后本提示自动隐藏。</div>
+      </div>
+
       <!-- 第一步：账号密码（TDesign 表单组件） -->
       <t-form v-if="step === 'password'" :data="form" label-align="top" @submit="submit">
         <t-form-item label="账号" name="username">
@@ -84,6 +95,7 @@
 
       <div class="login-footer">
         请通过单位统一入口访问 · 禁止共享账号
+        <div class="login-feedback">问题反馈：<a href="mailto:wenwenzha@outlook.com">wenwenzha@outlook.com</a></div>
         <div v-if="serviceInfo.port" class="login-service">
           访问地址 {{ currentOrigin }} · 服务端口 {{ serviceInfo.port }}（{{ serviceInfo.scheme.toUpperCase() }}）
         </div>
@@ -132,6 +144,15 @@ let cooldownTimer = null;
 // 当前服务监听信息（端口/协议）与当前页面访问来源，显示在登录页底部
 const serviceInfo = reactive({ port: 0, scheme: 'http', host: '', desktop: false });
 const currentOrigin = typeof location !== 'undefined' ? location.origin : '';
+// 默认管理员提示（服务端仅在初始管理员仍使用默认密码且尚未首次改密时下发）
+const defaultAdmin = ref(null);
+
+function fillDefaultAdmin() {
+  if (!defaultAdmin.value) return;
+  form.username = defaultAdmin.value.username;
+  form.password = defaultAdmin.value.password;
+  ElMessage.info('已填入默认管理员账号密码');
+}
 
 function readCookie(name) {
   const target = `${name}=`;
@@ -169,6 +190,12 @@ async function loadCaptcha() {
 
 function afterLogin(extra) {
   clearSessionCache();
+  // 首次登录（或密码被管理员重置后）必须先修改初始密码，服务端同时拦截其它接口
+  if (extra?.user?.mustChangePassword) {
+    ElMessage.warning('首次登录须先修改初始密码');
+    router.replace('/change-password');
+    return;
+  }
   // 强制 MFA 但尚未绑定：直接进入个人中心完成绑定（服务端已限制该会话不能访问应用）
   if (extra?.mfaEnrollmentRequired) {
     ElMessage.warning('请先完成双因素认证绑定');
@@ -290,6 +317,10 @@ onMounted(async () => {
     const info = await api.serviceInfo();
     if (info.service) Object.assign(serviceInfo, info.service);
   } catch { /* 忽略，仅影响底部地址展示 */ }
+  try {
+    const hint = await api.loginHint();
+    defaultAdmin.value = hint.defaultAdmin || null;
+  } catch { /* 忽略，仅影响默认账号提示 */ }
 });
 </script>
 
@@ -347,4 +378,20 @@ onMounted(async () => {
   margin-top: 4px; font-size: 11px; color: var(--text-tertiary, #9ca3af);
   word-break: break-all; font-variant-numeric: tabular-nums;
 }
+.login-feedback { margin-top: 4px; font-size: 11px; color: var(--text-tertiary, #9ca3af); word-break: break-all; }
+.login-feedback a { color: inherit; text-decoration: underline; }
+
+.default-admin-tip {
+  margin: 0 0 18px; padding: 12px 14px; border-radius: var(--radius-sm, 8px);
+  border: 1px dashed var(--brand-400, #818cf8); background: var(--brand-50, #eef2ff);
+  font-size: 12px; line-height: 1.6; color: var(--text-secondary, #4b5563);
+}
+.default-admin-tip .tip-title { font-weight: 600; color: var(--brand-700, #4338ca); margin-bottom: 6px; font-size: 13px; }
+.default-admin-tip .tip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.default-admin-tip code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--bg-surface, #fff); border: 1px solid var(--border, #e5e7eb);
+  border-radius: 4px; padding: 1px 6px; font-size: 12px; color: var(--text-primary, #111827);
+}
+.default-admin-tip .tip-note { margin-top: 6px; font-size: 11px; color: var(--text-tertiary, #6b7280); }
 </style>

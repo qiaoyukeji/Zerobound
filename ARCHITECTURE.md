@@ -198,7 +198,7 @@
   - **启动**：定位资源目录（可执行文件旁 `resources/app` 或 `app`）→ 解析 sidecar `node-server`（运行时为 `node-server.exe`）→ 以 `ZT_DESKTOP=1`、`ZT_RUNTIME_FILE`、`DB_PATH`、`STATIC_DIR` 启动 → 等待/轮询 `runtime.json` → 创建窗口加载 `http://127.0.0.1:<port>/login`。
   - **端口跟随**：后台线程每约 1.2 秒读取 `runtime.json`（同时监听 sidecar 退出事件），地址或端口变化时更新托盘状态并 `navigate` 主窗口；sidecar 退出后托盘状态变为「后端已停止」。
   - **托盘与窗口**：启用 `tray-icon` feature，托盘图标 tooltip 与禁用态状态项实时显示「启动中 / 运行中 host:port / 后端已停止」；菜单含「打开主窗口」「在浏览器中打开」「退出」；左键单击（抬起）/双击唤起窗口，关闭窗口事件 `prevent_close` 后隐藏到托盘，选择「退出」才真正结束进程与 sidecar。
-- `tauri.conf.json`：产品名「零界零信任WebVPN」，版本 `2.2.0`，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
+- `tauri.conf.json`：产品名「零界零信任WebVPN」，版本 `2.3.0`，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
 - 前端配合：`Login.vue` / `Portal.vue` 拉取 `/api/service-info` 展示当前地址与端口；`admin/Layout.vue` 顶栏服务胶囊展示 `host:port`；`admin/Settings.vue` 提供绑定 IP/端口配置并在切换后自动跳转新地址；`zt_device_id` 使用 Cookie（同主机名跨端口共享）。
 - `scripts/prepare-tauri-resources.js`：打包前把 `server/`、`web/dist/`、`package.json` 等拷贝到 `src-tauri/resources/app`。
 - `scripts/build-desktop.js`：一键脚本（环境自检 → 工具链安装 → 依赖 → 图标/前端构建 → 资源暂存 → Tauri 打包），内置国内镜像。

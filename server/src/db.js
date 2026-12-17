@@ -19,7 +19,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const config = require('./config');
-const { hashPassword, normalizeBackend } = require('./util');
+const { hashPassword, verifyPassword, normalizeBackend } = require('./util');
 
 // 优先使用第三方 better-sqlite3；若原生模块在此平台编译失败，回退到 Node 内置 SQLite。
 let DatabaseCtor;
@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS users (
   real_name TEXT NOT NULL DEFAULT '',
   status INTEGER NOT NULL DEFAULT 1,
   is_admin INTEGER NOT NULL DEFAULT 0,
+  must_change_password INTEGER NOT NULL DEFAULT 0,
   failed_attempts INTEGER NOT NULL DEFAULT 0,
   locked_until INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
@@ -267,6 +268,9 @@ function addColumnIfMissing(table, column, ddl) {
   }
 }
 
+// 首次登录强制改密：初始管理员默认口令登录后必须先修改密码（记录新库是否已有该列，供老库升级迁移判断）
+const hadMustChangeColumn = db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'must_change_password');
+addColumnIfMissing('users', 'must_change_password', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'totp_secret', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('users', 'totp_enabled', 'INTEGER NOT NULL DEFAULT 0');
 addColumnIfMissing('users', 'force_mfa', 'INTEGER NOT NULL DEFAULT 0');
@@ -366,10 +370,23 @@ const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
 if (userCount === 0) {
   const now = Math.floor(Date.now() / 1000);
   db.prepare(`
-    INSERT INTO users (username, password_hash, real_name, status, is_admin, created_at)
-    VALUES (?, ?, ?, 1, 1, ?)
+    INSERT INTO users (username, password_hash, real_name, status, is_admin, must_change_password, created_at)
+    VALUES (?, ?, ?, 1, 1, 1, ?)
   `).run(config.initAdminUser, hashPassword(config.initAdminPass), '系统管理员', now);
-  console.log(`[init] 已创建初始管理员: ${config.initAdminUser} / ${config.initAdminPass}（请登录后立即修改密码）`);
+  console.log(`[init] 已创建初始管理员: ${config.initAdminUser} / ${config.initAdminPass}（首次登录须修改初始密码）`);
+}
+
+// 老库升级：仍在使用默认口令的初始管理员，首次登录同样强制修改密码
+if (!hadMustChangeColumn) {
+  try {
+    const admins = db.prepare('SELECT id, password_hash FROM users WHERE username = ? AND is_admin = 1').all(config.initAdminUser);
+    const mark = db.prepare('UPDATE users SET must_change_password = 1 WHERE id = ?');
+    for (const row of admins) {
+      if (verifyPassword(config.initAdminPass, row.password_hash)) mark.run(row.id);
+    }
+  } catch (err) {
+    console.error(`[migrate] 初始管理员强制改密标记失败: ${err.message}`);
+  }
 }
 
 function getSetting(key) {

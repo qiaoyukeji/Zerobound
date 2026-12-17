@@ -1,6 +1,6 @@
 {
   "name": "ztportal-desktop",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "零界零信任WebVPN · 应用安全接入门户 Tauri 桌面客户端",
   "scripts": {

@@ -76,6 +76,7 @@ function getSessionUser(req) {
   if (!token) return null;
   const row = db.prepare(`
     SELECT u.id, u.username, u.real_name, u.is_admin, u.status,
+      u.must_change_password,
       u.account_type, u.valid_from, u.valid_until, u.totp_enabled, u.force_mfa,
       u.email, u.email_verified, u.email_mfa,
       s.expires_at, s.mfa_required

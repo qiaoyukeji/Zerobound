@@ -106,6 +106,34 @@ router.get('/service-info', (req, res) => {
   });
 });
 
+/**
+ * 登录页默认管理员提示：仅当初始管理员仍使用默认密码且尚未完成首次改密时下发，
+ * 供登录页展示初始账号密码；完成改密后该接口返回 null，提示自动隐藏。
+ */
+// 默认管理员提示的校验缓存：scrypt 校验较耗时，匿名接口按「密码哈希 + 标记」缓存结果，
+// 仅在改密/重置后状态变化时重新校验，避免被高频请求消耗 CPU。
+let loginHintCache = { key: '', matched: false };
+
+router.get('/login-hint', (req, res) => {
+  const admin = db.prepare(`
+    SELECT id, password_hash, must_change_password FROM users
+    WHERE username = ? AND is_admin = 1 AND status = 1 LIMIT 1
+  `).get(config.initAdminUser);
+  let pending = false;
+  if (admin && Number(admin.must_change_password) === 1) {
+    const key = `${admin.id}:${admin.password_hash}:${admin.must_change_password}`;
+    if (loginHintCache.key !== key) {
+      loginHintCache = { key, matched: verifyPassword(config.initAdminPass, admin.password_hash) };
+    }
+    pending = loginHintCache.matched;
+  }
+  ok(res, {
+    defaultAdmin: pending
+      ? { username: config.initAdminUser, password: config.initAdminPass, mustChangePassword: true }
+      : null,
+  });
+});
+
 router.get('/captcha', (req, res) => {
   const cap = issueCaptcha();
   ok(res, { id: cap.id, svg: cap.svg });
@@ -115,6 +143,7 @@ function publicUser(user) {
   return {
     id: user.id, username: user.username, realName: user.real_name,
     isAdmin: Boolean(user.is_admin), accountType: user.account_type || 'permanent',
+    mustChangePassword: Boolean(user.must_change_password),
   };
 }
 
@@ -293,6 +322,7 @@ router.get('/session', (req, res) => {
       ...publicUser(user),
       totpEnabled: Boolean(user.totp_enabled),
       forceMfa: Boolean(user.force_mfa),
+      mfaRequired: Boolean(user.mfa_required),
     } : null,
     settings: {
       siteName: getSetting('site_name') || '零界零信任WebVPN',
@@ -323,6 +353,13 @@ function listPublishedAnnouncements() {
 
 router.use(requireAuth);
 
+// 首次登录强制改密：未完成改密的会话仅允许调用「修改密码」接口，其余业务/管理接口一律拦截
+router.use((req, res, next) => {
+  if (!Number(req.user.must_change_password)) return next();
+  if (req.method === 'POST' && (req.path === '/my/password' || req.originalUrl === '/api/my/password')) return next();
+  return fail(res, 403, '首次登录须先修改初始密码');
+});
+
 router.get('/my/apps', (req, res) => {
   const apps = getUserApps(req.user.id);
   // 附加分类名，便于门户按分类分组展示
@@ -349,9 +386,10 @@ router.post('/my/password', (req, res) => {
   const { oldPassword, newPassword } = req.body || {};
   const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
   if (!row || !verifyPassword(oldPassword, row.password_hash)) return fail(res, 400, '原密码不正确');
+  if (String(newPassword ?? '') === String(oldPassword ?? '')) return fail(res, 400, '新密码不能与原密码相同');
   const issue = validatePassword(newPassword, req.user.username);
   if (issue) return fail(res, 400, issue);
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), req.user.id);
+  db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hashPassword(newPassword), req.user.id);
   // 安全加固：修改密码后销毁该账号的其它会话（保留当前会话），避免旧凭据继续有效
   db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(req.user.id, req.user._token || '');
   ok(res);
@@ -590,7 +628,7 @@ function adminEmail(value) {
 
 function listUsers() {
   const rows = db.prepare(`
-    SELECT id, username, real_name, status, is_admin, failed_attempts, locked_until, created_at,
+    SELECT id, username, real_name, status, is_admin, must_change_password, failed_attempts, locked_until, created_at,
       totp_enabled, force_mfa, account_type, valid_from, valid_until, last_ip,
       email, email_verified, email_mfa
     FROM users ORDER BY id
@@ -598,6 +636,7 @@ function listUsers() {
   return rows.map((u) => ({
     ...u,
     isAdmin: Boolean(u.is_admin),
+    mustChangePassword: Boolean(u.must_change_password),
     totpEnabled: Boolean(u.totp_enabled),
     forceMfa: Boolean(u.force_mfa),
     emailVerified: Boolean(u.email_verified),
@@ -718,7 +757,7 @@ router.post('/admin/users/:id/reset-password', (req, res) => {
   const target = db.prepare('SELECT username FROM users WHERE id = ?').get(id);
   const issue = validatePassword(pwd, target?.username || '');
   if (issue) return fail(res, 400, issue);
-  const info = db.prepare('UPDATE users SET password_hash = ?, failed_attempts = 0, locked_until = 0 WHERE id = ?')
+  const info = db.prepare('UPDATE users SET password_hash = ?, failed_attempts = 0, locked_until = 0, must_change_password = 1 WHERE id = ?')
     .run(hashPassword(pwd), id);
   if (!info.changes) return fail(res, 404, '账号不存在');
   // 重置密码后撤销该账号的所有现有会话，避免旧会话继续有效

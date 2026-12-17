@@ -90,6 +90,8 @@ async function main() {
   // 关闭验证码以便自动化测试（直接改测试库，verifyCaptcha 每次读库）
   const sdb = new DatabaseSync(DB_PATH);
   sdb.prepare("UPDATE settings SET value='0' WHERE key='captcha_enabled'").run();
+  // 测试夹具：跳过默认管理员首次登录强制改密
+  sdb.prepare("UPDATE users SET must_change_password = 0 WHERE username = 'admin'").run();
   sdb.close();
 
   // ---------- 认证与会话 ----------

@@ -45,6 +45,9 @@ async function main() {
   db.prepare("DELETE FROM roles WHERE name = '测试角色'").run();
   db.prepare("DELETE FROM apps WHERE name = '测试应用'").run();
   db.prepare("UPDATE settings SET value = '0' WHERE key = 'captcha_enabled'").run();
+  // 测试夹具：跳过默认管理员的首次强制改密，测试结束后恢复原状态
+  const prevAdminMustChange = db.prepare("SELECT must_change_password AS v FROM users WHERE username = 'admin'").get()?.v || 0;
+  db.prepare("UPDATE users SET must_change_password = 0 WHERE username = 'admin'").run();
 
   try {
     const health = await api('/healthz');
@@ -115,6 +118,7 @@ async function main() {
     check('越权访问拦截', denied.status === 403, `HTTP ${denied.status}`);
   } finally {
     db.prepare("UPDATE settings SET value = '1' WHERE key = 'captcha_enabled'").run();
+    db.prepare("UPDATE users SET must_change_password = ? WHERE username = 'admin'").run(prevAdminMustChange);
     db.close();
     backend.close();
   }

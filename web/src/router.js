@@ -22,6 +22,7 @@ const routes = [
   { path: '/login', name: 'login', component: () => import('./views/Login.vue') },
   { path: '/portal', name: 'portal', component: () => import('./views/Portal.vue'), meta: { auth: true } },
   { path: '/profile', name: 'profile', component: () => import('./views/Profile.vue'), meta: { auth: true } },
+  { path: '/change-password', name: 'change-password', component: () => import('./views/ChangePassword.vue'), meta: { auth: true } },
   {
     path: '/admin',
     name: 'admin',
@@ -61,6 +62,10 @@ router.beforeEach(async (to) => {
   }
   if (!sessionCache.user) {
     return { path: '/login', query: { redirect: to.fullPath } };
+  }
+  // 首次登录（或密码被管理员重置）未完成改密的账号，强制进入修改初始密码页面
+  if (sessionCache.user.mustChangePassword && to.path !== '/change-password') {
+    return { path: '/change-password' };
   }
   if (to.meta.admin && !sessionCache.user.isAdmin) return { path: '/portal' };
   return true;
