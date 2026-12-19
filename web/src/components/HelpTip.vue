@@ -25,12 +25,19 @@ defineProps({
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
   margin-left: 5px;
   color: var(--text-tertiary, #8a94a6);
   cursor: help;
   vertical-align: middle;
+  line-height: 1;
+  position: relative;
+  top: -1px;
   transition: color var(--dur-1, 120ms) var(--ease-standard, ease);
 }
+.help-tip :deep(svg) { display: block; }
 .help-tip:hover,
 .help-tip:focus-visible { color: var(--brand-500, #4062b8); outline: none; }
 </style>

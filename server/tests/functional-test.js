@@ -181,6 +181,32 @@ async function main() {
   const captchaAfter = await api('GET', '/admin/settings');
   check('设置项拒绝非法 captchaEnabled', ['0', '1'].includes(captchaAfter.data.settings.captchaEnabled), `当前=${captchaAfter.data.settings.captchaEnabled}`);
 
+  // ---------- 门户文案自定义 ----------
+  r = await api('PUT', '/admin/settings', {
+    portalBrandName: '测试集团零信任门户', portalTitle: '统一应用入口',
+    portalSubtitle: '欢迎使用内部应用入口', portalNoticeTitle: '集团通知',
+    portalAppsTitle: '业务系统', portalFooterText: '测试集团信息中心 · 服务电话 12345',
+  });
+  check('保存门户文案设置成功', r.status === 200, `status=${r.status}`);
+  r = await api('GET', '/session');
+  const ps = r.data.settings || {};
+  check('门户文案随会话设置下发',
+    ps.portalBrandName === '测试集团零信任门户' && ps.portalTitle === '统一应用入口'
+    && ps.portalSubtitle === '欢迎使用内部应用入口' && ps.portalNoticeTitle === '集团通知'
+    && ps.portalAppsTitle === '业务系统' && ps.portalFooterText === '测试集团信息中心 · 服务电话 12345',
+    `brand=${ps.portalBrandName}, title=${ps.portalTitle}`);
+  r = await api('PUT', '/admin/settings', { portalTitle: '超'.repeat(41) });
+  const afterLong = await api('GET', '/admin/settings');
+  check('门户文案超长被拒绝且旧值保留', r.status === 400 && afterLong.data.settings.portalTitle === '统一应用入口', `status=${r.status}, title=${afterLong.data.settings.portalTitle}`);
+  r = await api('PUT', '/admin/settings', {
+    portalBrandName: '', portalTitle: '', portalSubtitle: '',
+    portalNoticeTitle: '', portalAppsTitle: '', portalFooterText: '',
+  });
+  const afterClear = await api('GET', '/session');
+  check('门户文案允许清空以回退默认',
+    r.status === 200 && afterClear.data.settings.portalBrandName === '' && afterClear.data.settings.portalTitle === '',
+    `status=${r.status}`);
+
   // ---------- 密码修改与会话 ----------
   // 为 admin 建立第二个会话，验证改密后其它会话被销毁、当前会话保留
   const secondLogin = await request('POST', BASE + '/api/login', { username: 'admin', password: 'Admin@123456' }, { cookie: '', captureCookie: false });

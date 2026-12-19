@@ -93,6 +93,15 @@ export const api = {
     updateApp: (id, data) => http.put(`/admin/apps/${id}`, data),
     deleteApp: (id) => http.delete(`/admin/apps/${id}`),
     checkApp: (id) => http.post(`/admin/apps/${id}/check`),
+    // 账号分组（多层嵌套）
+    groups: () => http.get('/admin/groups'),
+    createGroup: (data) => http.post('/admin/groups', data),
+    updateGroup: (id, data) => http.put(`/admin/groups/${id}`, data),
+    deleteGroup: (id) => http.delete(`/admin/groups/${id}`),
+    setGroupApps: (id, appIds) => http.put(`/admin/groups/${id}/apps`, { appIds }),
+    setGroupMembers: (id, userIds) => http.put(`/admin/groups/${id}/members`, { userIds }),
+    appGroups: (id) => http.get(`/admin/apps/${id}/groups`),
+    setAppGroups: (id, groupIds) => http.put(`/admin/apps/${id}/groups`, { groupIds }),
     // 应用 ↔ 账号 直接授权
     appUsers: (id) => http.get(`/admin/apps/${id}/users`),
     setAppUsers: (id, userIds) => http.put(`/admin/apps/${id}/users`, { userIds }),

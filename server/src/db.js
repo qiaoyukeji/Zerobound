@@ -38,6 +38,8 @@ fs.mkdirSync(path.dirname(config.dbPath), { recursive: true });
 
 const db = new DatabaseCtor(config.dbPath);
 db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA synchronous = NORMAL;');
+db.exec('PRAGMA busy_timeout = 5000;');
 db.exec('PRAGMA foreign_keys = ON;');
 
 db.exec(`
@@ -256,6 +258,40 @@ CREATE TABLE IF NOT EXISTS alerts (
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_created ON alerts(created_at);
 CREATE INDEX IF NOT EXISTS idx_alerts_handled ON alerts(handled);
+
+/* ==================== 账号分组（多层嵌套）==================== */
+
+-- 账号分组：树形层级（parent_id=0 为顶层，如 单位 → 部门 → 科室）；对上级分组授权应用后，下级成员自动继承
+CREATE TABLE IF NOT EXISTS user_groups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  parent_id INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_groups_parent ON user_groups(parent_id);
+
+-- 分组—账号成员关系（支持一个账号属于多个分组）
+CREATE TABLE IF NOT EXISTS user_group_members (
+  user_id INTEGER NOT NULL,
+  group_id INTEGER NOT NULL,
+  PRIMARY KEY (user_id, group_id),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  FOREIGN KEY (group_id) REFERENCES user_groups(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_user_group_members_group ON user_group_members(group_id);
+
+-- 分组—应用授权（与角色授权、账号直接授权并集生效）
+CREATE TABLE IF NOT EXISTS user_group_apps (
+  group_id INTEGER NOT NULL,
+  app_id INTEGER NOT NULL,
+  PRIMARY KEY (group_id, app_id),
+  FOREIGN KEY (group_id) REFERENCES user_groups(id) ON DELETE CASCADE,
+  FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_user_group_apps_app ON user_group_apps(app_id);
 `);
 
 // 幂等加列：兼容已有数据库（ALTER TABLE ADD COLUMN 在列已存在时会报错）
@@ -357,6 +393,13 @@ const defaultSettings = {
   // 门户通知公告：enabled 控制是否展示；items 每行一条，格式为「标题|正文」
   notice_enabled: '1',
   notice_items: '欢迎使用零界零信任WebVPN|内网应用统一经本门户鉴权访问，请勿共享账号。\n安全提醒|离开工位请锁屏；发现异常访问请及时联系网信部门。',
+  // 门户文案自定义（后台「系统设置 → 门户文案」维护；留空回退默认文案/站点名称）
+  portal_brand_name: '',
+  portal_title: '应用门户',
+  portal_subtitle: '您可访问以下已授权的内网应用，点击卡片将在新窗口打开',
+  portal_notice_title: '通知公告',
+  portal_apps_title: '内网应用',
+  portal_footer_text: '',
   // 服务监听：绑定 IP 与端口（后台「系统设置 → 服务访问」可修改；环境变量 HOST/PORT 优先并锁定）
   // 桌面客户端默认仅监听本机回环 127.0.0.1:18080，避免防火墙弹窗与暴露到局域网
   bind_host: config.desktop ? '127.0.0.1' : '0.0.0.0',
@@ -389,13 +432,19 @@ if (!hadMustChangeColumn) {
   }
 }
 
+// 设置读取复用预编译语句（/api/session 等热路径每次会读取多项设置，避免反复 prepare 带来额外开销）
+const stmtGetSetting = db.prepare('SELECT value FROM settings WHERE key = ?');
+const stmtSetSetting = db.prepare(
+  'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+);
+
 function getSetting(key) {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  const row = stmtGetSetting.get(key);
   return row ? row.value : '';
 }
 
 function setSetting(key, value) {
-  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
+  stmtSetSetting.run(key, String(value));
 }
 
 // 幂等品牌迁移：历史默认站点名升级为当前品牌「零界零信任WebVPN」；

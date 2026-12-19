@@ -19,6 +19,7 @@ const SUITES = [
   'password-policy-test.js',
   'security-test.js',
   'grant-path-test.js',
+  'group-announcement-test.js',
   'https-test.js',
   'logger-test.js',
   'email-otp-test.js',

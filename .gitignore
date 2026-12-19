@@ -28,6 +28,7 @@ src-tauri/binaries/
 src-tauri/resources/
 dist-portable/
 dist-msix/
+dist-android/
 
 # 安装包与可执行文件（发布时单独分发，不入库）
 *.exe

@@ -71,18 +71,20 @@ function getSessionToken(req) {
   return req.cookies?.[config.cookieName] || '';
 }
 
+const stmtGetSessionUser = db.prepare(`
+  SELECT u.id, u.username, u.real_name, u.is_admin, u.status,
+    u.must_change_password,
+    u.account_type, u.valid_from, u.valid_until, u.totp_enabled, u.force_mfa,
+    u.email, u.email_verified, u.email_mfa,
+    s.expires_at, s.mfa_required
+  FROM sessions s JOIN users u ON u.id = s.user_id
+  WHERE s.token = ? AND s.expires_at > ? AND u.status = 1
+`);
+
 function getSessionUser(req) {
   const token = getSessionToken(req);
   if (!token) return null;
-  const row = db.prepare(`
-    SELECT u.id, u.username, u.real_name, u.is_admin, u.status,
-      u.must_change_password,
-      u.account_type, u.valid_from, u.valid_until, u.totp_enabled, u.force_mfa,
-      u.email, u.email_verified, u.email_mfa,
-      s.expires_at, s.mfa_required
-    FROM sessions s JOIN users u ON u.id = s.user_id
-    WHERE s.token = ? AND s.expires_at > ? AND u.status = 1
-  `).get(token, nowSec());
+  const row = stmtGetSessionUser.get(token, nowSec());
   if (!row) return null;
   // 临时账号到期即时失效
   if (row.account_type === 'temporary' && row.valid_until && nowSec() > row.valid_until) return null;
@@ -118,52 +120,86 @@ function resetLoginFailure(user) {
   if (user) db.prepare('UPDATE users SET failed_attempts = 0, locked_until = 0 WHERE id = ?').run(user.id);
 }
 
+// 分组授权树：账号直接所属分组 + 全部上级分组（多层嵌套，如 科室 → 部门 → 单位）
+// 用递归 CTE 向上收集祖先分组；对上级分组的应用授权会自动被下级分组成员继承。
+const GROUP_TREE_CTE = `
+  WITH RECURSIVE my_groups(id) AS (
+    SELECT group_id FROM user_group_members WHERE user_id = ?
+    UNION
+    SELECT g.parent_id FROM user_groups g
+      JOIN my_groups mg ON g.id = mg.id
+    WHERE g.parent_id <> 0
+  )
+`;
+
+const stmtEffectiveGroupIds = db.prepare(`${GROUP_TREE_CTE} SELECT id FROM my_groups`);
+
+function effectiveGroupIds(userId) {
+  if (!userId) return [];
+  return stmtEffectiveGroupIds.all(userId).map((r) => r.id);
+}
+
+// 热路径预编译：代理与门户接口每次请求都要做一次权限判定，避免反复编译 SQL
+const stmtHasAppPermission = db.prepare(`
+  ${GROUP_TREE_CTE}
+  SELECT 1 AS hit FROM (
+    SELECT ur.user_id, ra.app_id FROM role_apps ra
+      JOIN user_roles ur ON ur.role_id = ra.role_id
+    UNION
+    SELECT user_id, app_id FROM user_apps
+    UNION
+    SELECT ? AS user_id, ga.app_id FROM user_group_apps ga
+      WHERE ga.group_id IN (SELECT id FROM my_groups)
+  ) WHERE user_id = ? AND app_id = ? LIMIT 1
+`);
+const stmtGetUserApps = db.prepare(`
+  ${GROUP_TREE_CTE}
+  SELECT DISTINCT a.id, a.name, a.icon, a.description, a.enabled, a.created_at, a.category_id
+  FROM apps a
+  WHERE a.enabled = 1 AND a.id IN (
+    SELECT ra.app_id FROM role_apps ra
+      JOIN user_roles ur ON ur.role_id = ra.role_id WHERE ur.user_id = ?
+    UNION
+    SELECT app_id FROM user_apps WHERE user_id = ?
+    UNION
+    SELECT ga.app_id FROM user_group_apps ga
+      WHERE ga.group_id IN (SELECT id FROM my_groups)
+  )
+  ORDER BY a.id ASC
+`);
+const stmtGetUserRoles = db.prepare(`
+  SELECT r.id, r.name, r.description FROM roles r
+  JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.id
+`);
+const stmtLogLogin = db.prepare(`
+  INSERT INTO login_logs (username, ip, ua, result, reason, created_at)
+  VALUES (?, ?, ?, ?, ?, ?)
+`);
+const stmtLogAccess = db.prepare(`
+  INSERT INTO access_logs (user_id, username, app_id, app_name, method, path, ip, status, duration_ms, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`);
+
 function hasAppPermission(userId, appId) {
   if (!userId || !appId) return false;
-  // 兼容两条授权路径：角色授权 + 账号直接授权
-  return Boolean(db.prepare(`
-    SELECT 1 FROM (
-      SELECT ur.user_id, ra.app_id FROM role_apps ra
-        JOIN user_roles ur ON ur.role_id = ra.role_id
-      UNION
-      SELECT user_id, app_id FROM user_apps
-    ) WHERE user_id = ? AND app_id = ? LIMIT 1
-  `).get(userId, appId));
+  // 三条授权路径并集：角色授权 + 账号直接授权 + 账号分组授权（含上级分组继承）
+  return Boolean(stmtHasAppPermission.get(userId, userId, userId, appId));
 }
 
 function getUserApps(userId) {
-  return db.prepare(`
-    SELECT DISTINCT a.id, a.name, a.icon, a.description, a.enabled, a.created_at, a.category_id
-    FROM apps a
-    WHERE a.enabled = 1 AND a.id IN (
-      SELECT ra.app_id FROM role_apps ra
-        JOIN user_roles ur ON ur.role_id = ra.role_id WHERE ur.user_id = ?
-      UNION
-      SELECT app_id FROM user_apps WHERE user_id = ?
-    )
-    ORDER BY a.id ASC
-  `).all(userId, userId);
+  return stmtGetUserApps.all(userId, userId, userId);
 }
 
 function getUserRoles(userId) {
-  return db.prepare(`
-    SELECT r.id, r.name, r.description FROM roles r
-    JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.id
-  `).all(userId);
+  return stmtGetUserRoles.all(userId);
 }
 
 function logLogin(username, ip, ua, result, reason) {
-  db.prepare(`
-    INSERT INTO login_logs (username, ip, ua, result, reason, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(String(username || '').slice(0, 100), String(ip || '').slice(0, 100), String(ua || '').slice(0, 500), result, String(reason || '').slice(0, 200), nowSec());
+  stmtLogLogin.run(String(username || '').slice(0, 100), String(ip || '').slice(0, 100), String(ua || '').slice(0, 500), result, String(reason || '').slice(0, 200), nowSec());
 }
 
 function logAccess(entry) {
-  db.prepare(`
-    INSERT INTO access_logs (user_id, username, app_id, app_name, method, path, ip, status, duration_ms, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  stmtLogAccess.run(
     entry.userId || 0,
     String(entry.username || '').slice(0, 100),
     entry.appId || 0,
@@ -207,6 +243,6 @@ function completeLogin(user, ip, ua, deviceId, opts = {}) {
 module.exports = {
   issueCaptcha, verifyCaptcha, createSession, getSessionToken, getSessionUser,
   destroySession, isLocked, recordLoginFailure, resetLoginFailure,
-  hasAppPermission, getUserApps, getUserRoles, logLogin, logAccess,
+  hasAppPermission, getUserApps, getUserRoles, effectiveGroupIds, logLogin, logAccess,
   mfaReasonFor, completeLogin, evaluateGlobal,
 };

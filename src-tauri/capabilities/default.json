@@ -1,14 +1,32 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "零界零信任WebVPN主窗口权限集",
+  "description": "零界零信任WebVPN主窗口权限集（含本机回环与私有网段远程页面 IPC 授权）",
   "windows": ["main"],
+  "remote": {
+    "urls": [
+      "http://127.0.0.1:*",
+      "https://127.0.0.1:*",
+      "http://localhost:*",
+      "https://localhost:*",
+      "http://10.*:*",
+      "https://10.*:*",
+      "http://172.*:*",
+      "https://172.*:*",
+      "http://192.168.*:*",
+      "https://192.168.*:*"
+    ]
+  },
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-toggle-maximize",
     "core:window:allow-minimize",
     "core:window:allow-close",
+    "allow-win-control",
+    "allow-win-state",
+    "allow-open-app-window",
+    "allow-open-external-url",
     {
       "identifier": "shell:allow-spawn",
       "allow": [

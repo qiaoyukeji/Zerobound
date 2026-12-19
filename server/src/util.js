@@ -46,6 +46,31 @@ function verifyPassword(password, stored) {
 }
 
 /**
+ * 异步校验密码：scrypt 在 libuv 线程池执行，不阻塞事件循环。
+ * 用于登录等并发入口，避免多个登录同时进行时把整个服务卡住。
+ */
+function verifyPasswordAsync(password, stored) {
+  return new Promise((resolve) => {
+    try {
+      const [scheme, salt, expected] = String(stored).split('$');
+      if (scheme !== 'scrypt' || !salt || !expected) return resolve(false);
+      const expectedBuf = Buffer.from(expected, 'hex');
+      if (!expectedBuf.length) return resolve(false);
+      crypto.scrypt(String(password), salt, 64, (err, actual) => {
+        if (err) return resolve(false);
+        try {
+          resolve(actual.length === expectedBuf.length && crypto.timingSafeEqual(actual, expectedBuf));
+        } catch {
+          resolve(false);
+        }
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+/**
  * 密码复杂度校验：最少长度 + 至少 N 类字符（小写/大写/数字/符号）。
  * 返回空字符串表示通过，否则返回可直接展示给用户的提示。
  */
@@ -195,7 +220,7 @@ function normalizeBackend(rawUrl, rawPrefix = '') {
 }
 
 module.exports = {
-  sendJson, hashPassword, verifyPassword, passwordIssue, randomToken, buildCookie,
+  sendJson, hashPassword, verifyPassword, verifyPasswordAsync, passwordIssue, randomToken, buildCookie,
   getClientIp, escapeHtml, createCaptcha, nowSec, csvCell, encryptSecret, decryptSecret,
   normalizeBackend,
 };

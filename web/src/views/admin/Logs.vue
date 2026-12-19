@@ -1,6 +1,9 @@
 <template>
   <div>
-    <h1 class="page-title">日志审计</h1>
+    <h1 class="page-title">
+      日志审计
+      <HelpTip content="三类日志统一审计：登录日志记录登录成功/失败与原因；应用访问日志记录经网关转发的每次请求与耗时；运行日志记录服务启动、告警通知、配置变更等运行事件。支持筛选与 CSV 导出。" :width="320" />
+    </h1>
     <el-tabs v-model="tab" @tab-change="resetAndLoad">
       <el-tab-pane label="登录日志" name="login" />
       <el-tab-pane label="应用访问日志" name="access" />
@@ -14,7 +17,7 @@
       </el-select>
       <el-input v-if="tab === 'access'" v-model="filters.appId" placeholder="应用 ID" clearable style="width:130px" />
       <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
-        start-placeholder="开始日期" end-placeholder="结束日期" style="width:260px" />
+        start-placeholder="开始日期" end-placeholder="结束日期" style="width:340px" />
       <el-button type="primary" :icon="Search" @click="load">查询</el-button>
       <el-button :icon="Download" @click="exportLogs">导出 CSV</el-button>
     </div>
@@ -82,6 +85,7 @@ import { ref, reactive, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Search, Download } from '@element-plus/icons-vue';
 import { api } from '../../api';
+import HelpTip from '../../components/HelpTip.vue';
 
 const tab = ref('login');
 const logs = ref([]);

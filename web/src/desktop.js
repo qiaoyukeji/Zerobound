@@ -30,3 +30,47 @@ export function winControl(action) {
 export function winState() {
   return invoke('win_state').catch(() => false);
 }
+
+/** 浏览器端新标签页打开（用临时 <a> 触发，避免弹窗拦截器把 window.open 误判为弹窗） */
+function openNewTab(url) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+/**
+ * 打开内网应用：
+ * - 桌面端：调用 Rust 命令创建独立应用窗口（/p/:id/），与主窗口共享 WebView2 会话 Cookie；
+ * - 浏览器端：新标签页打开。
+ * @returns {Promise<void>} 桌面端调用失败时 reject，便于页面提示。
+ */
+export function openAppUrl(appId, name) {
+  const url = `${window.location.origin}/p/${appId}/`;
+  if (isDesktopShell) {
+    return invoke('open_app_window', { url, title: name || '内网应用' });
+  }
+  openNewTab(url);
+  return Promise.resolve();
+}
+
+/**
+ * 打开外部链接 / 当前页面地址：
+ * - 桌面端：由 Rust 调用系统默认浏览器打开；
+ * - 浏览器端：新标签页打开。
+ */
+export function openExternalUrl(url) {
+  const target = String(url || '').trim();
+  if (!/^https?:\/\//i.test(target)) {
+    return Promise.reject(new Error('仅支持打开 http/https 地址'));
+  }
+  if (isDesktopShell) {
+    return invoke('open_external_url', { url: target });
+  }
+  openNewTab(target);
+  return Promise.resolve();
+}

@@ -10,10 +10,10 @@ const { db, getSetting, setSetting, nowSec, transaction } = require('./db');
 const {
   issueCaptcha, verifyCaptcha, createSession, getSessionUser, destroySession,
   isLocked, recordLoginFailure, resetLoginFailure, getUserApps, getUserRoles, logLogin,
-  mfaReasonFor, completeLogin, evaluateGlobal,
+  effectiveGroupIds, mfaReasonFor, completeLogin, evaluateGlobal,
 } = require('./auth');
 const {
-  sendJson, hashPassword, verifyPassword, passwordIssue, buildCookie, getClientIp, csvCell,
+  sendJson, hashPassword, verifyPassword, verifyPasswordAsync, passwordIssue, buildCookie, getClientIp, csvCell,
   encryptSecret, decryptSecret, normalizeBackend,
 } = require('./util');
 const {
@@ -155,6 +155,13 @@ function setSessionCookie(res, token) {
 }
 
 router.post('/login', (req, res) => {
+  handleLogin(req, res).catch((err) => {
+    logger.error('login', `登录处理异常: ${err && err.message ? err.message : err}`);
+    if (!res.headersSent) fail(res, 500, '登录处理失败，请稍后重试');
+  });
+});
+
+async function handleLogin(req, res) {
   const { username, password, captchaId, captchaText, deviceId } = req.body || {};
   const name = safeStr(username, 64);
   const ip = getClientIp(req, config.trustProxy);
@@ -188,7 +195,7 @@ router.post('/login', (req, res) => {
     logLogin(name, ip, ua, 'fail', '账号已锁定');
     return fail(res, 423, '登录失败次数过多，账号已临时锁定');
   }
-  if (!verifyPassword(password, user.password_hash)) {
+  if (!(await verifyPasswordAsync(password, user.password_hash))) {
     recordLoginFailure(user);
     logLogin(name, ip, ua, 'fail', '密码错误');
     alert.checkLoginFailures(name, ip, ua);
@@ -230,7 +237,7 @@ router.post('/login', (req, res) => {
   const token = completeLogin(user, ip, ua, device);
   setSessionCookie(res, token);
   ok(res, { user: publicUser(user) });
-});
+}
 
 /**
  * 发送邮箱二次验证码（登录流程第二步）。
@@ -335,6 +342,13 @@ router.get('/session', (req, res) => {
       // 门户通知公告：独立发布系统（置顶优先 + 发布时间倒序），由后台「公告管理」维护
       noticeEnabled: getSetting('notice_enabled') !== '0',
       noticeItems: getSetting('notice_items') || '',
+      // 门户文案自定义：留空时前端回退默认文案（左上角名称回退站点名称 siteName）
+      portalBrandName: getSetting('portal_brand_name') || '',
+      portalTitle: getSetting('portal_title') || '',
+      portalSubtitle: getSetting('portal_subtitle') || '',
+      portalNoticeTitle: getSetting('portal_notice_title') || '',
+      portalAppsTitle: getSetting('portal_apps_title') || '',
+      portalFooterText: getSetting('portal_footer_text') || '',
     },
     // 已发布公告（置顶优先），供门户展示；草稿不下发
     announcements: listPublishedAnnouncements(),
@@ -609,6 +623,7 @@ router.get('/admin/overview', (req, res) => {
       userCount: db.prepare('SELECT COUNT(*) n FROM users').get().n,
       appCount: db.prepare('SELECT COUNT(*) n FROM apps').get().n,
       roleCount: db.prepare('SELECT COUNT(*) n FROM roles').get().n,
+      groupCount: db.prepare('SELECT COUNT(*) n FROM user_groups').get().n,
       loginToday: db.prepare("SELECT COUNT(*) n FROM login_logs WHERE created_at >= ? AND result = 'success'").get(oneDayAgo).n,
       accessToday: db.prepare('SELECT COUNT(*) n FROM access_logs WHERE created_at >= ?').get(oneDayAgo).n,
       alertCount: db.prepare('SELECT COUNT(*) n FROM alerts WHERE handled = 0').get().n,
@@ -647,7 +662,22 @@ function listUsers() {
       SELECT r.id, r.name FROM roles r
       JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = ? ORDER BY r.id
     `).all(u.id),
+    groups: db.prepare(`
+      SELECT g.id, g.name, g.parent_id FROM user_groups g
+      JOIN user_group_members m ON m.group_id = g.id WHERE m.user_id = ? ORDER BY g.id
+    `).all(u.id),
   }));
+}
+
+/** 覆盖式写入账号所属分组（忽略不存在的分组 ID） */
+function replaceUserGroups(userId, groupIds) {
+  db.prepare('DELETE FROM user_group_members WHERE user_id = ?').run(userId);
+  const ins = db.prepare('INSERT OR IGNORE INTO user_group_members (user_id, group_id) VALUES (?, ?)');
+  const exists = db.prepare('SELECT 1 FROM user_groups WHERE id = ?');
+  for (const gid of Array.isArray(groupIds) ? groupIds : []) {
+    const g = safeInt(gid);
+    if (g && exists.get(g)) ins.run(userId, g);
+  }
 }
 
 router.get('/admin/users', (req, res) => ok(res, { users: listUsers() }));
@@ -691,6 +721,7 @@ router.post('/admin/users', (req, res) => {
     for (const rid of Array.isArray(roleIds) ? roleIds : []) {
       db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)').run(uid, safeInt(rid));
     }
+    replaceUserGroups(uid, Array.isArray(req.body?.groupIds) ? req.body.groupIds : []);
     return uid;
   });
   ok(res, { id: create() });
@@ -740,6 +771,7 @@ router.put('/admin/users/:id', (req, res) => {
       const ins = db.prepare('INSERT OR IGNORE INTO user_roles (user_id, role_id) VALUES (?, ?)');
       for (const rid of body.roleIds) ins.run(id, safeInt(rid));
     }
+    if (Array.isArray(body.groupIds)) replaceUserGroups(id, body.groupIds);
   })();
   ok(res);
 });
@@ -961,7 +993,8 @@ router.get('/admin/apps', (req, res) => {
   const rows = db.prepare(`
     SELECT a.*,
       (SELECT COUNT(*) FROM role_apps ra WHERE ra.app_id = a.id) AS role_count,
-      (SELECT COUNT(*) FROM user_apps ua WHERE ua.app_id = a.id) AS direct_user_count
+      (SELECT COUNT(*) FROM user_apps ua WHERE ua.app_id = a.id) AS direct_user_count,
+      (SELECT COUNT(*) FROM user_group_apps ga WHERE ga.app_id = a.id) AS group_count
     FROM apps a ORDER BY a.id
   `).all();
   // 不向前端下发加密后的密码串，仅告知是否已配置
@@ -1085,12 +1118,15 @@ router.post('/admin/announcements', (req, res) => {
 
 router.put('/admin/announcements/:id', (req, res) => {
   const id = safeInt(req.params.id);
-  if (!db.prepare('SELECT 1 FROM announcements WHERE id = ?').get(id)) return fail(res, 404, '公告不存在');
+  const existing = db.prepare('SELECT id, pinned FROM announcements WHERE id = ?').get(id);
+  if (!existing) return fail(res, 404, '公告不存在');
   const title = safeStr(req.body?.title, 120) || '未命名公告';
   const content = safeStr(req.body?.content, 6000);
   if (!content) return fail(res, 400, '公告正文不能为空');
-  db.prepare(`UPDATE announcements SET title=?, content=?, published=?, updated_at=? WHERE id=?`)
-    .run(title, content, req.body?.published === false ? 0 : 1, nowSec(), id);
+  // 编辑弹窗中的「置顶」勾选项一并保存；未传时保留原值
+  const pinned = req.body?.pinned === undefined ? existing.pinned : (req.body.pinned ? 1 : 0);
+  db.prepare(`UPDATE announcements SET title=?, content=?, pinned=?, published=?, updated_at=? WHERE id=?`)
+    .run(title, content, pinned, req.body?.published === false ? 0 : 1, nowSec(), id);
   ok(res);
 });
 
@@ -1110,11 +1146,174 @@ router.delete('/admin/announcements/:id', (req, res) => {
   ok(res);
 });
 
+// ========== 账号分组（多层嵌套：单位 / 部门 / 科室 / 员工 等）==========
+
+const MAX_GROUP_DEPTH = 10;
+
+/** 校验上级分组：必须存在、不能形成环、层级不超过上限 */
+function checkGroupParent(parentId, selfId = 0) {
+  let cur = safeInt(parentId, 0);
+  let depth = 0;
+  while (cur) {
+    if (selfId && cur === selfId) return { ok: false, error: '不能将分组移动到自身或其下级分组下' };
+    const row = db.prepare('SELECT id, parent_id FROM user_groups WHERE id = ?').get(cur);
+    if (!row) return { ok: false, error: '上级分组不存在' };
+    cur = row.parent_id;
+    depth += 1;
+    if (depth > MAX_GROUP_DEPTH) return { ok: false, error: `分组层级最多 ${MAX_GROUP_DEPTH} 层` };
+  }
+  return { ok: true };
+}
+
+/** 分组列表：含成员、已授权应用与统计，供后台树形展示与表单回显 */
+function listGroupsDetail() {
+  const groups = db.prepare(`
+    SELECT id, name, parent_id, sort_order, description, created_at, updated_at
+    FROM user_groups ORDER BY sort_order ASC, id ASC
+  `).all();
+  const memberRows = db.prepare('SELECT user_id, group_id FROM user_group_members ORDER BY user_id').all();
+  const grantRows = db.prepare('SELECT app_id, group_id FROM user_group_apps ORDER BY app_id').all();
+  const memberMap = new Map();
+  const appMap = new Map();
+  for (const m of memberRows) {
+    if (!memberMap.has(m.group_id)) memberMap.set(m.group_id, []);
+    memberMap.get(m.group_id).push(m.user_id);
+  }
+  for (const a of grantRows) {
+    if (!appMap.has(a.group_id)) appMap.set(a.group_id, []);
+    appMap.get(a.group_id).push(a.app_id);
+  }
+  return groups.map((g) => ({
+    id: g.id,
+    name: g.name,
+    parentId: g.parent_id,
+    parent_id: g.parent_id,
+    sortOrder: g.sort_order,
+    description: g.description,
+    memberCount: (memberMap.get(g.id) || []).length,
+    appCount: (appMap.get(g.id) || []).length,
+    memberIds: memberMap.get(g.id) || [],
+    appIds: appMap.get(g.id) || [],
+  }));
+}
+
+router.get('/admin/groups', (req, res) => {
+  ok(res, { groups: listGroupsDetail() });
+});
+
+router.post('/admin/groups', (req, res) => {
+  const name = safeStr(req.body?.name, 60);
+  if (!name) return fail(res, 400, '分组名称不能为空');
+  const parentId = Math.max(safeInt(req.body?.parentId, 0), 0);
+  const checked = checkGroupParent(parentId, 0);
+  if (!checked.ok) return fail(res, 400, checked.error);
+  const now = nowSec();
+  const info = db.prepare(`
+    INSERT INTO user_groups (name, parent_id, sort_order, description, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(name, parentId, Math.max(safeInt(req.body?.sortOrder, 0), 0), safeStr(req.body?.description, 200), now, now);
+  logger.info('group', `新增账号分组「${name}」 id=${info.lastInsertRowid} parent=${parentId}`);
+  ok(res, { id: Number(info.lastInsertRowid) });
+});
+
+router.put('/admin/groups/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  const existing = db.prepare('SELECT * FROM user_groups WHERE id = ?').get(id);
+  if (!existing) return fail(res, 404, '分组不存在');
+  const name = safeStr(req.body?.name, 60) || existing.name;
+  const parentId = req.body?.parentId === undefined ? existing.parent_id : Math.max(safeInt(req.body.parentId, 0), 0);
+  const checked = checkGroupParent(parentId, id);
+  if (!checked.ok) return fail(res, 400, checked.error);
+  const sortOrder = req.body?.sortOrder === undefined ? existing.sort_order : Math.max(safeInt(req.body.sortOrder, 0), 0);
+  const description = req.body?.description === undefined ? existing.description : safeStr(req.body.description, 200);
+  db.prepare('UPDATE user_groups SET name = ?, parent_id = ?, sort_order = ?, description = ?, updated_at = ? WHERE id = ?')
+    .run(name, parentId, sortOrder, description, nowSec(), id);
+  ok(res);
+});
+
+router.delete('/admin/groups/:id', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM user_groups WHERE id = ?').get(id)) return fail(res, 404, '分组不存在');
+  const child = db.prepare('SELECT 1 FROM user_groups WHERE parent_id = ? LIMIT 1').get(id);
+  if (child) return fail(res, 400, '请先删除或移出下级分组后再删除该分组');
+  db.prepare('DELETE FROM user_groups WHERE id = ?').run(id);
+  ok(res);
+});
+
+/** 分组授权应用（覆盖式）：下级分组成员自动继承上级分组的授权 */
+router.put('/admin/groups/:id/apps', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM user_groups WHERE id = ?').get(id)) return fail(res, 404, '分组不存在');
+  const list = Array.isArray(req.body?.appIds) ? req.body.appIds : [];
+  transaction(() => {
+    db.prepare('DELETE FROM user_group_apps WHERE group_id = ?').run(id);
+    const ins = db.prepare('INSERT OR IGNORE INTO user_group_apps (group_id, app_id) VALUES (?, ?)');
+    const exists = db.prepare('SELECT 1 FROM apps WHERE id = ?');
+    for (const appId of list) {
+      const aid = safeInt(appId);
+      if (aid && exists.get(aid)) ins.run(id, aid);
+    }
+  })();
+  ok(res, { count: list.length });
+});
+
+/** 分组—成员（覆盖式）：一个账号可同时属于多个分组 */
+router.put('/admin/groups/:id/members', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM user_groups WHERE id = ?').get(id)) return fail(res, 404, '分组不存在');
+  const list = Array.isArray(req.body?.userIds) ? req.body.userIds : [];
+  transaction(() => {
+    db.prepare('DELETE FROM user_group_members WHERE group_id = ?').run(id);
+    const ins = db.prepare('INSERT OR IGNORE INTO user_group_members (user_id, group_id) VALUES (?, ?)');
+    const exists = db.prepare('SELECT 1 FROM users WHERE id = ?');
+    for (const uid of list) {
+      const userId = safeInt(uid);
+      if (userId && exists.get(userId)) ins.run(userId, id);
+    }
+  })();
+  ok(res, { count: list.length });
+});
+
+/** 应用维度的分组授权：列出全部分组及该应用是否已授权 */
+router.get('/admin/apps/:id/groups', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM apps WHERE id = ?').get(id)) return fail(res, 404, '应用不存在');
+  const rows = db.prepare(`
+    SELECT g.id, g.name, g.parent_id,
+      (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id) AS member_count,
+      EXISTS(SELECT 1 FROM user_group_apps ga WHERE ga.group_id = g.id AND ga.app_id = @app) AS granted
+    FROM user_groups g ORDER BY g.sort_order ASC, g.id ASC
+  `).all({ app: id }).map((r) => ({
+    ...r,
+    memberCount: r.member_count,
+    granted: Boolean(r.granted),
+    readOnly: false,
+  }));
+  ok(res, { groups: rows });
+});
+
+/** 应用维度的分组授权（覆盖式）：替换该应用的分组授权集合 */
+router.put('/admin/apps/:id/groups', (req, res) => {
+  const id = safeInt(req.params.id);
+  if (!db.prepare('SELECT 1 FROM apps WHERE id = ?').get(id)) return fail(res, 404, '应用不存在');
+  const list = Array.isArray(req.body?.groupIds) ? req.body.groupIds : [];
+  transaction(() => {
+    db.prepare('DELETE FROM user_group_apps WHERE app_id = ?').run(id);
+    const ins = db.prepare('INSERT OR IGNORE INTO user_group_apps (group_id, app_id) VALUES (?, ?)');
+    const exists = db.prepare('SELECT 1 FROM user_groups WHERE id = ?');
+    for (const gid of list) {
+      const groupId = safeInt(gid);
+      if (groupId && exists.get(groupId)) ins.run(groupId, id);
+    }
+  })();
+  ok(res, { count: list.length });
+});
+
 // ---------- 应用直接授权（账号 ↔ 应用）----------
 
-/** 列出所有账号及其对某应用的授权状态：direct=直接授权，viaRole=经角色继承 */
+/** 列出所有账号及其对某应用的授权状态：direct=直接授权，viaRole=经角色继承，viaGroup=经账号分组继承 */
 function appGrantRows(appId) {
-  return db.prepare(`
+  const rows = db.prepare(`
     SELECT u.id, u.username, u.real_name AS realName, u.status, u.is_admin AS isAdmin,
       EXISTS(SELECT 1 FROM user_apps ua WHERE ua.user_id=u.id AND ua.app_id=@app) AS granted,
       EXISTS(
@@ -1123,6 +1322,27 @@ function appGrantRows(appId) {
       ) AS viaRole
     FROM users u ORDER BY u.id
   `).all({ app: appId }).map((r) => ({ ...r, granted: Boolean(r.granted), viaRole: Boolean(r.viaRole) }));
+
+  // 分组继承：账号所属分组或其任一上级分组被授权该应用即视为经分组获得
+  const parentOf = new Map(db.prepare('SELECT id, parent_id FROM user_groups').all().map((g) => [g.id, g.parent_id]));
+  const grantedGroups = new Set(db.prepare('SELECT group_id FROM user_group_apps WHERE app_id = ?').all(appId).map((r) => r.group_id));
+  const userGroups = new Map();
+  for (const m of db.prepare('SELECT user_id, group_id FROM user_group_members').all()) {
+    if (!userGroups.has(m.user_id)) userGroups.set(m.user_id, []);
+    userGroups.get(m.user_id).push(m.group_id);
+  }
+  const inheritsByGroup = (uid) => {
+    for (const gid of userGroups.get(uid) || []) {
+      let cur = gid;
+      let guard = 0;
+      while (cur && guard++ < MAX_GROUP_DEPTH + 2) {
+        if (grantedGroups.has(cur)) return true;
+        cur = parentOf.get(cur) || 0;
+      }
+    }
+    return false;
+  };
+  return rows.map((r) => ({ ...r, viaGroup: inheritsByGroup(r.id) }));
 }
 
 router.get('/admin/apps/:id/users', (req, res) => {
@@ -1149,6 +1369,14 @@ router.put('/admin/apps/:id/users', (req, res) => {
 router.get('/admin/users/:id/apps', (req, res) => {
   const id = safeInt(req.params.id);
   if (!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id)) return fail(res, 404, '账号不存在');
+  const groupIds = effectiveGroupIds(id);
+  let groupGrantApps = new Set();
+  if (groupIds.length) {
+    const marks = groupIds.map(() => '?').join(',');
+    groupGrantApps = new Set(
+      db.prepare(`SELECT app_id FROM user_group_apps WHERE group_id IN (${marks})`).all(...groupIds).map((r) => r.app_id),
+    );
+  }
   const rows = db.prepare(`
     SELECT a.id, a.name, a.description, a.enabled,
       EXISTS(SELECT 1 FROM user_apps ua WHERE ua.user_id=@uid AND ua.app_id=a.id) AS granted,
@@ -1157,7 +1385,12 @@ router.get('/admin/users/:id/apps', (req, res) => {
         WHERE ur.user_id=@uid AND ra.app_id=a.id
       ) AS viaRole
     FROM apps a ORDER BY a.id
-  `).all({ uid: id }).map((r) => ({ ...r, granted: Boolean(r.granted), viaRole: Boolean(r.viaRole) }));
+  `).all({ uid: id }).map((r) => ({
+    ...r,
+    granted: Boolean(r.granted),
+    viaRole: Boolean(r.viaRole),
+    viaGroup: groupGrantApps.has(r.id),
+  }));
   ok(res, { apps: rows });
 });
 
@@ -1325,6 +1558,13 @@ const SETTING_MAP = {
   publicOrigin: 'public_origin',
   noticeEnabled: 'notice_enabled',
   noticeItems: 'notice_items',
+  // 门户文案自定义（门户页面标题/分区标题/页脚说明）
+  portalBrandName: 'portal_brand_name',
+  portalTitle: 'portal_title',
+  portalSubtitle: 'portal_subtitle',
+  portalNoticeTitle: 'portal_notice_title',
+  portalAppsTitle: 'portal_apps_title',
+  portalFooterText: 'portal_footer_text',
   bindHost: 'bind_host',
   bindPort: 'bind_port',
 };
@@ -1359,6 +1599,13 @@ const SETTING_RULES = {
   publicOrigin: { type: 'str', min: 0, max: 253 },
   noticeEnabled: { type: 'enum', values: ['0', '1'] },
   noticeItems: { type: 'str', min: 0, max: 4000 },
+  // 门户文案自定义：允许留空（前端回退默认）；长度上限避免挤坏门户排版
+  portalBrandName: { type: 'str', min: 0, max: 60 },
+  portalTitle: { type: 'str', min: 0, max: 40 },
+  portalSubtitle: { type: 'str', min: 0, max: 120 },
+  portalNoticeTitle: { type: 'str', min: 0, max: 20 },
+  portalAppsTitle: { type: 'str', min: 0, max: 20 },
+  portalFooterText: { type: 'str', min: 0, max: 120 },
   // 服务监听：绑定 IP（IPv4 / localhost）与端口（1024–65535，避免特权端口）
   bindHost: { type: 'host' },
   bindPort: { type: 'int', min: 1024, max: 65535 },

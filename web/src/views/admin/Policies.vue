@@ -2,10 +2,15 @@
   <div class="page-wrap">
     <div class="page-head">
       <div>
-        <h2 class="page-title">访问策略</h2>
+        <h2 class="page-title">
+          访问策略
+          <HelpTip content="访问策略按「主体 + 资源 + 条件」匹配访问请求：优先级数字越小越先匹配，首个命中的策略生效；未命中任何策略时默认放行。可用于限制异常时段、异常 IP 登录或访问指定应用。" :width="320" />
+        </h2>
         <p class="page-sub">按主体、时段、来源 IP 组合控制访问动作，命中优先级从上到下，首个命中生效</p>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate">新建策略</el-button>
+      <el-tooltip content="新建一条访问策略，可指定适用用户/角色、应用、星期、时段、IP 白名单与命中动作" placement="top">
+        <el-button type="primary" :icon="Plus" @click="openCreate">新建策略</el-button>
+      </el-tooltip>
     </div>
 
     <el-alert type="info" :closable="false" class="tip-alert">
@@ -166,6 +171,7 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import { Plus } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api } from '../../api';
+import HelpTip from '../../components/HelpTip.vue';
 
 const policies = ref([]);
 const apps = ref([]);

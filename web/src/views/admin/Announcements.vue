@@ -2,12 +2,19 @@
   <div class="page-wrap">
     <div class="page-head">
       <div>
-        <h2 class="page-title">通知公告</h2>
-        <p class="page-sub">发布门户公告，支持富文本正文、置顶与草稿；置顶公告将在门户优先展示</p>
+        <h2 class="page-title">
+          通知公告
+          <HelpTip content="逐条发布、编辑、置顶或删除门户公告。只有勾选「立即发布」的公告会在员工门户展示；置顶公告排在最前，其余按发布时间倒序。" :width="300" />
+        </h2>
+        <p class="page-sub">逐条发布门户公告（标题 + 正文），支持置顶与草稿；置顶公告将在门户优先展示</p>
       </div>
       <div class="head-actions">
-        <el-button :icon="Refresh" @click="load">刷新</el-button>
-        <el-button type="primary" :icon="Plus" @click="openCreate">发布公告</el-button>
+        <el-tooltip content="重新读取公告列表" placement="top">
+          <el-button :icon="Refresh" @click="load">刷新</el-button>
+        </el-tooltip>
+        <el-tooltip content="新增一条公告：填写标题与正文，保存后立即发布到门户（也可存为草稿）" placement="top">
+          <el-button type="primary" :icon="Plus" @click="openCreate">发布公告</el-button>
+        </el-tooltip>
       </div>
     </div>
 
@@ -39,11 +46,12 @@
         <el-table-column prop="createdAt" label="发布时间" width="160" />
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
-            <el-button link type="warning" size="small" @click="togglePin(row)">
+            <el-button link type="warning" size="small" @click="togglePin(row)"
+              :title="row.pinned ? '取消置顶后按发布时间排序' : '置顶后该公告将在门户最前展示'">
               {{ row.pinned ? '取消置顶' : '置顶' }}
             </el-button>
-            <el-button link size="small" @click="openEdit(row)">编辑</el-button>
-            <el-button link type="danger" size="small" @click="remove(row)">删除</el-button>
+            <el-button link size="small" @click="openEdit(row)" title="修改标题、正文、置顶或发布状态">编辑</el-button>
+            <el-button link type="danger" size="small" @click="remove(row)" title="删除该条公告，门户同步消失">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -108,6 +116,7 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Refresh, Search } from '@element-plus/icons-vue';
 import { api } from '../../api';
+import HelpTip from '../../components/HelpTip.vue';
 
 const rows = ref([]);
 const loading = ref(false);

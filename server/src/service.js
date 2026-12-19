@@ -17,6 +17,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const net = require('node:net');
 const http = require('node:http');
 const https = require('node:https');
 
@@ -173,6 +174,21 @@ function describeListenError(err, host, port) {
   return `监听 ${host}:${port} 失败：${err?.message || '未知错误'}`;
 }
 
+/**
+ * 探测端口在通配地址上是否空闲。
+ * Windows 允许 127.0.0.1:port 与 0.0.0.0:port（或指定网卡地址）同时绑定：
+ * 当已有实例以服务器模式监听 0.0.0.0:18080 时，桌面端仅尝试绑定 127.0.0.1:18080 仍会成功，
+ * 导致发往 127.0.0.1:18080 的请求可能被旧进程接走。因此顺延选端口前先用 0.0.0.0 探测占用。
+ */
+function isWildcardAvailable(port) {
+  return new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.once('error', () => resolve(false));
+    probe.once('listening', () => probe.close(() => resolve(true)));
+    probe.listen(port, '0.0.0.0');
+  });
+}
+
 /** 兼容异步/同步关闭监听：尽力断开空闲与活跃连接，确保释放端口 */
 function closeServer(server) {
   return new Promise((resolve) => {
@@ -221,6 +237,15 @@ async function start(opts) {
 
   let lastErr = null;
   for (const port of candidates) {
+    // 桌面端/指定地址绑定时：同端口若已被通配地址上的其他监听占用，Windows 仍允许绑定，
+    // 会与已有服务（如服务器模式监听 0.0.0.0:18080）冲突；先探测占用，冲突则顺延到下一个端口。
+    if (allowFallback && port !== 0 && wantedHost !== '0.0.0.0' && wantedHost !== '::') {
+      const wildcardFree = await isWildcardAvailable(port);
+      if (!wildcardFree) {
+        lastErr = Object.assign(new Error(`端口 ${port} 已被其它程序占用`), { code: 'EADDRINUSE' });
+        continue;
+      }
+    }
     const server = createServer();
     attachUpgrade(server);
     try {

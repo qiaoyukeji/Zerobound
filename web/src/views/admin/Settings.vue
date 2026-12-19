@@ -1,6 +1,9 @@
 <template>
   <div>
-    <h1 class="page-title">系统设置</h1>
+    <h1 class="page-title">
+      系统设置
+      <HelpTip content="集中管理系统配置：服务访问（监听端口 / 绑定 IP）、基础安全策略（会话、密码、验证码、日志）、门户公告显示、传输安全（HTTPS 证书 / 强制跳转）、告警阈值与通知渠道（Webhook / 邮件 SMTP）。修改后按提示保存生效。" :width="340" />
+    </h1>
     <div style="max-width:760px">
       <!-- 服务访问（门口展示 + 设置）：当前监听端口、绑定 IP 与访问地址 -->
       <el-card shadow="never" class="service-card" v-loading="serviceLoading">
@@ -93,6 +96,33 @@
             </el-form>
           </el-tab-pane>
 
+          <!-- 门户文案：自定义员工门户的标题、说明与分区名称 -->
+          <el-tab-pane label="门户文案" name="portalCopy">
+            <el-form :model="form" label-width="170px">
+              <el-alert type="info" :closable="false" style="margin-bottom:14px">
+                自定义员工「应用门户」页面上的名称与文字，方便按本单位称谓展示（如「XX集团零信任门户」）。留空的项自动使用默认文案，保存后刷新门户即可看到效果。
+              </el-alert>
+              <el-form-item label="左上角名称">
+                <el-input v-model="form.portalBrandName" maxlength="60" show-word-limit placeholder="留空使用站点名称（默认：零界零信任WebVPN）" />
+              </el-form-item>
+              <el-form-item label="门户主标题">
+                <el-input v-model="form.portalTitle" maxlength="40" show-word-limit placeholder="默认：应用门户" />
+              </el-form-item>
+              <el-form-item label="门户副标题">
+                <el-input v-model="form.portalSubtitle" maxlength="120" show-word-limit placeholder="默认：您可访问以下已授权的内网应用，点击卡片将在新窗口打开" />
+              </el-form-item>
+              <el-form-item label="公告区标题">
+                <el-input v-model="form.portalNoticeTitle" maxlength="20" show-word-limit placeholder="默认：通知公告" />
+              </el-form-item>
+              <el-form-item label="应用区标题">
+                <el-input v-model="form.portalAppsTitle" maxlength="20" show-word-limit placeholder="默认：内网应用" />
+              </el-form-item>
+              <el-form-item label="门户页脚说明">
+                <el-input v-model="form.portalFooterText" maxlength="120" show-word-limit placeholder="选填，如「XX集团信息中心 · 服务电话 0000-0000000」；仅在门户页脚显示" />
+              </el-form-item>
+            </el-form>
+          </el-tab-pane>
+
           <!-- 门户公告 -->
           <el-tab-pane label="门户公告" name="portal">
             <el-form :model="form" label-width="170px">
@@ -100,12 +130,13 @@
                 <el-switch v-model="form.noticeEnabled" />
                 <span class="text-muted" style="margin-left:10px">关闭后用户门户不再展示公告栏</span>
               </el-form-item>
-              <el-form-item label="公告内容">
-                <el-input v-model="form.noticeItems" type="textarea" :rows="8"
+              <el-form-item label="公告内容（旧版兼容）">
+                <el-input v-model="form.noticeItems" type="textarea" :rows="6"
                   placeholder="每行一条，格式：标题|正文" />
               </el-form-item>
               <el-alert type="info" :closable="false">
-                每行一条公告，用竖线「|」分隔标题与正文；最多 20 条。保存后用户刷新门户即可看到最新公告。
+                公告已支持逐条发布、删除与置顶，推荐前往「通知公告」页面管理；此处文本仅作旧版兼容与新库首次迁移来源。
+                <el-button link type="primary" style="margin-left:6px" @click="router.push('/admin/announcements')">前往通知公告管理</el-button>
               </el-alert>
             </el-form>
           </el-tab-pane>
@@ -241,8 +272,11 @@
 import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Bell, Lock, Message } from '@element-plus/icons-vue';
+import { useRouter } from 'vue-router';
 import { api } from '../../api';
+import HelpTip from '../../components/HelpTip.vue';
 
+const router = useRouter();
 const loading = ref(true);
 const saving = ref(false);
 const serviceLoading = ref(true);
@@ -274,6 +308,9 @@ const form = reactive({
   emailOtpLogin: true,
   forceHttps: false, publicOrigin: '',
   noticeEnabled: true, noticeItems: '',
+  // 门户文案自定义（留空回退默认）
+  portalBrandName: '', portalTitle: '', portalSubtitle: '',
+  portalNoticeTitle: '', portalAppsTitle: '', portalFooterText: '',
   // 服务监听（基础设置上方独立面板展示与修改）
   bindHost: '127.0.0.1', bindPort: 18080,
   // 2026-12 新增：服务端口/关联 IP 由 /api/admin/service-info 单独加载
@@ -343,6 +380,9 @@ async function load() {
       emailOtpLogin: s.emailOtpLogin !== '0',
       forceHttps: s.forceHttps === '1', publicOrigin: s.publicOrigin || '',
       noticeEnabled: s.noticeEnabled !== '0', noticeItems: s.noticeItems || '',
+      portalBrandName: s.portalBrandName || '', portalTitle: s.portalTitle || '',
+      portalSubtitle: s.portalSubtitle || '', portalNoticeTitle: s.portalNoticeTitle || '',
+      portalAppsTitle: s.portalAppsTitle || '', portalFooterText: s.portalFooterText || '',
     });
     smtpPassConfigured.value = Boolean(s.smtpPassConfigured);
     tlsCertConfigured.value = Boolean(s.tlsCertConfigured);
@@ -371,6 +411,10 @@ async function save() {
       smtpFrom: form.smtpFrom, emailOtpLogin: form.emailOtpLogin ? '1' : '0',
       forceHttps: form.forceHttps ? '1' : '0', publicOrigin: form.publicOrigin,
       noticeEnabled: form.noticeEnabled ? '1' : '0', noticeItems: form.noticeItems,
+      // 门户文案自定义（留空允许，前端回退默认）
+      portalBrandName: form.portalBrandName, portalTitle: form.portalTitle,
+      portalSubtitle: form.portalSubtitle, portalNoticeTitle: form.portalNoticeTitle,
+      portalAppsTitle: form.portalAppsTitle, portalFooterText: form.portalFooterText,
       // 服务监听：端口 / 绑定 IP（保存后后端会尝试热切换并返回新访问地址）
       bindHost: form.bindHost, bindPort: form.bindPort,
       ...(form.smtpPass ? { smtpPass: form.smtpPass } : {}),

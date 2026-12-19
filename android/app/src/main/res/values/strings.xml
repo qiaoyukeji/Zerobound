@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">零界零信任WebVPN</string>
+
+    <!-- 快捷方式 -->
+    <string name="shortcut_setup_short">更换服务器</string>
+    <string name="shortcut_setup_long">更换服务端地址</string>
+
+    <!-- 返回键 / 退出对话框 -->
+    <string name="exit_dialog_title">零界零信任WebVPN</string>
+    <string name="exit_dialog_message_current">当前服务端：%1$s</string>
+    <string name="exit_dialog_message_none">尚未配置服务端地址</string>
+    <string name="exit_dialog_change">更换服务器地址</string>
+    <string name="exit_dialog_exit">退出应用</string>
+    <string name="exit_dialog_cancel">取消</string>
+
+    <!-- HTTPS 证书风险确认 -->
+    <string name="ssl_dialog_title">安全证书不受信任</string>
+    <string name="ssl_dialog_message">无法验证服务器 %1$s 的安全证书（可能是自签名证书、已过期或域名不匹配）。\n\n继续访问可能带来数据被窃听或篡改的风险，仅在你信任该服务器时选择继续。</string>
+    <string name="ssl_dialog_continue">继续访问（不推荐）</string>
+    <string name="ssl_dialog_cancel">取消</string>
+    <string name="ssl_error_title">无法建立安全连接</string>
+    <string name="ssl_error_desc">服务器证书不受信任，已取消访问。</string>
+
+    <!-- 提示 -->
+    <string name="toast_open_link_failed">无法打开该链接</string>
+    <string name="toast_download_unsupported">暂不支持该类型的下载链接</string>
+    <string name="toast_download_started">已开始下载：%1$s</string>
+    <string name="toast_download_failed">下载失败：%1$s</string>
+    <string name="toast_storage_needed">需要存储权限才能保存下载文件</string>
+    <string name="choose_file">选择文件</string>
+
+    <!-- 本地错误页默认值 -->
+    <string name="error_title_default">页面无法打开</string>
+    <string name="error_desc_default">无法连接到服务端，请检查网络与服务端状态后重试。</string>
+</resources>

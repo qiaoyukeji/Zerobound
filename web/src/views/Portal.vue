@@ -1,9 +1,12 @@
 <template>
-  <div>
+  <div class="portal-page">
     <header class="topbar">
       <div class="brand">
         <BrandLogo variant="mark" />
-        <span class="brand-name">{{ siteName }}</span>
+        <span class="brand-text">
+          <span class="brand-name" :title="brandName">{{ brandName }}</span>
+          <span class="brand-sub">{{ PRODUCT_NAME_EN }} · {{ BRAND_SLOGAN }}</span>
+        </span>
       </div>
       <div class="actions">
         <ThemeSwitcher />
@@ -19,15 +22,15 @@
     </header>
 
     <main class="portal-main">
-      <h1 class="portal-title">应用门户</h1>
-      <p class="portal-subtitle">您可访问以下已授权的内网应用，点击卡片将在新窗口打开</p>
+      <h1 class="portal-title">{{ portalTitleText }}</h1>
+      <p class="portal-subtitle">{{ portalSubtitleText }}</p>
 
       <!-- ========== 分区一：通知公告 ========== -->
-      <section class="portal-section notice-section" aria-label="通知公告">
+      <section class="portal-section notice-section" :aria-label="noticeTitleText">
         <div class="section-head">
           <span class="section-head__bar"></span>
           <span class="section-head__icon">公</span>
-          <h2>通知公告</h2>
+          <h2>{{ noticeTitleText }}</h2>
           <span class="section-head__count">{{ notices.length }} 条</span>
         </div>
 
@@ -55,11 +58,11 @@
       <div class="section-divider" role="separator"><span>以下为已授权应用</span></div>
 
       <!-- ========== 分区二：内网应用（按分类分组）========== -->
-      <section class="portal-section app-section" aria-label="内网应用">
+      <section class="portal-section app-section" :aria-label="appsTitleText">
         <div class="section-head">
           <span class="section-head__bar section-head__bar--apps"></span>
           <span class="section-head__icon section-head__icon--apps">应</span>
-          <h2>内网应用</h2>
+          <h2>{{ appsTitleText }}</h2>
           <span class="section-head__count">{{ apps.length }} 个</span>
         </div>
 
@@ -107,6 +110,8 @@
         </template>
       </section>
     </main>
+
+    <AppFooter :note="footerNote" />
   </div>
 </template>
 
@@ -117,13 +122,17 @@
  * - 分区二：内网应用（角色继承 + 用户直连授权双通道），按后台定义的分类分组展示。
  * - 顶栏右侧展示登录用户姓名/账号，点击可进入个人中心。
  */
-import { ref, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
 import ThemeSwitcher from '../components/ThemeSwitcher.vue';
 import { api } from '../api';
 import { iconKind, iconUrl, iconComponent } from '../icon';
 import { clearSessionCache } from '../router';
+import { openAppUrl } from '../desktop';
 import BrandLogo from '../components/BrandLogo.vue';
+import AppFooter from '../components/AppFooter.vue';
+import { PRODUCT_NAME_EN, BRAND_SLOGAN } from '../version';
 
 const router = useRouter();
 const apps = ref([]);
@@ -132,6 +141,18 @@ const user = ref(null);
 const loading = ref(true);
 const notices = ref([]);
 const siteName = ref('零界零信任WebVPN');
+
+// 门户文案（后台「系统设置 → 门户文案」可配置；留空回退默认文案）
+const portalCopy = reactive({
+  brand: '', title: '', subtitle: '', noticeTitle: '', appsTitle: '', footerText: '',
+});
+const PORTAL_DEFAULT_SUBTITLE = '您可访问以下已授权的内网应用，点击卡片将在新窗口打开';
+const brandName = computed(() => portalCopy.brand.trim() || siteName.value);
+const portalTitleText = computed(() => portalCopy.title.trim() || '应用门户');
+const portalSubtitleText = computed(() => portalCopy.subtitle.trim() || PORTAL_DEFAULT_SUBTITLE);
+const noticeTitleText = computed(() => portalCopy.noticeTitle.trim() || '通知公告');
+const appsTitleText = computed(() => portalCopy.appsTitle.trim() || '内网应用');
+const footerNote = computed(() => portalCopy.footerText.trim());
 
 const displayName = computed(() => user.value?.realName || user.value?.username || '用户');
 const initial = computed(() => displayName.value.slice(0, 1).toUpperCase());
@@ -179,10 +200,12 @@ function parseLegacyNotices(settings) {
     });
 }
 
-/** 公告列表：置顶优先（后端已排序），正文清洗后用于 v-html */
+/** 公告列表：置顶优先（后端已排序），正文清洗后用于 v-html
+ *  注意：以 announcements 数组为准（即使为空也代表管理员已删除全部公告），
+ *  仅当接口未下发 announcements 字段时才兼容旧版 notice_items 文本配置。 */
 function buildNotices(session) {
   const raw = session?.announcements;
-  const list = Array.isArray(raw) && raw.length
+  const list = Array.isArray(raw)
     ? raw
     : parseLegacyNotices(session?.settings);
   return list.map((n) => ({ ...n, safeContent: sanitizeHtml(n.content || n.text || '') }));
@@ -218,14 +241,26 @@ async function load() {
     categories.value = a.categories || [];
     user.value = s.user;
     if (s.settings?.siteName) siteName.value = s.settings.siteName;
+    const st = s.settings || {};
+    portalCopy.brand = st.portalBrandName || '';
+    portalCopy.title = st.portalTitle || '';
+    portalCopy.subtitle = st.portalSubtitle || '';
+    portalCopy.noticeTitle = st.portalNoticeTitle || '';
+    portalCopy.appsTitle = st.portalAppsTitle || '';
+    portalCopy.footerText = st.portalFooterText || '';
     notices.value = buildNotices(s);
   } catch { /* 已由拦截器处理 */ } finally {
     loading.value = false;
   }
 }
 
-function openApp(app) {
-  window.open(`/p/${app.id}/`, '_blank');
+async function openApp(app) {
+  try {
+    // 桌面端：独立 WebView 窗口打开 /p/:id/；浏览器端：新标签页打开
+    await openAppUrl(app.id, app.name);
+  } catch (err) {
+    ElMessage.error(err?.message || '打开应用失败，请稍后重试');
+  }
 }
 
 async function logout() {
@@ -238,7 +273,9 @@ onMounted(load);
 </script>
 
 <style scoped>
-.brand-name { font-size: 14px; font-weight: 650; white-space: nowrap; }
+.portal-page { min-height: 100%; display: flex; flex-direction: column; background: var(--bg-app); }
+.portal-page .portal-main { flex: 1 1 auto; width: 100%; }
+.brand-name { font-size: 13.5px; font-weight: 650; white-space: nowrap; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
 
 /* 用户入口：头像 + 姓名整体可点击，明确提示可进入个人中心 */
 .user-entry {
@@ -317,6 +354,7 @@ onMounted(load);
 /* 复用主题中的应用卡片样式（theme.css 定义 .app-grid/.app-card 等） */
 @media (max-width: 760px) {
   .brand-category, .brand-divider, .user-name { display: none; }
+  .portal-page .brand-sub { display: none; }
   .portal-section { padding: 14px; }
 }
 </style>

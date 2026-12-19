@@ -26,10 +26,20 @@
             <span v-else class="text-muted">未绑定</span>
           </template>
         </el-table-column>
-        <el-table-column label="角色" min-width="160">
+        <el-table-column label="角色" min-width="140">
           <template #default="{ row }">
             <el-tag v-for="r in row.roles" :key="r.id" size="small" style="margin-right:4px">{{ r.name }}</el-tag>
             <span v-if="!row.roles.length" class="text-muted">未分配</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="所属分组" min-width="150">
+          <template #header>
+            所属分组
+            <HelpTip content="账号所属的账号分组（按单位 / 部门 / 科室 多层嵌套）。分组被授权应用后，成员自动继承访问权限。" />
+          </template>
+          <template #default="{ row }">
+            <el-tag v-for="g in row.groups || []" :key="g.id" size="small" type="info" style="margin-right:4px">{{ g.name }}</el-tag>
+            <span v-if="!(row.groups || []).length" class="text-muted">未分组</span>
           </template>
         </el-table-column>
         <el-table-column label="管理员" width="80">
@@ -92,6 +102,12 @@
             <el-option v-for="r in roles" :key="r.id" :label="r.name" :value="r.id" />
           </el-select>
         </el-form-item>
+        <el-form-item>
+          <template #label>所属分组 <HelpTip content="一个账号可属于多个分组；对上级分组授权的应用会被下级分组成员自动继承。分组可在「账号分组」中维护。" /></template>
+          <el-select v-model="form.groupIds" multiple filterable collapse-tags collapse-tags-tooltip style="width:100%" placeholder="选填，可多选">
+            <el-option v-for="g in groupOptions" :key="g.id" :label="g.label" :value="g.id" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="管理员">
           <el-switch v-model="form.isAdmin" />
         </el-form-item>
@@ -139,7 +155,7 @@
     <!-- 分配应用：直接给该账号授权应用，无需先建角色 -->
     <el-dialog v-model="grantDialog" :title="`分配应用 · ${grantUserName}`" width="560px">
       <p class="text-muted" style="margin-top:0">
-        勾选该账号可直接访问的应用。带「角色」标记的应用已通过其角色继承获得权限，无需重复勾选。保存后立即生效。
+        勾选该账号可直接访问的应用。带「角色」或「分组」标记的应用已通过对应渠道继承获得权限，无需重复勾选。保存后立即生效。
       </p>
       <div class="grant-list" v-loading="grantLoading">
         <label v-for="a in grantApps" :key="a.id" class="grant-row">
@@ -147,6 +163,7 @@
           <span class="grant-name">{{ a.name }}</span>
           <span class="text-muted grant-account">#{{ a.id }}</span>
           <el-tag v-if="a.viaRole" size="small" type="info" effect="plain">角色</el-tag>
+          <el-tag v-if="a.viaGroup" size="small" type="success" effect="plain">分组</el-tag>
         </label>
         <el-empty v-if="!grantApps.length" description="暂无应用，请先在「内网应用」中新增" :image-size="60" />
       </div>
@@ -159,7 +176,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Upload, Refresh } from '@element-plus/icons-vue';
 import { api } from '../../api';
@@ -167,6 +184,7 @@ import HelpTip from '../../components/HelpTip.vue';
 
 const users = ref([]);
 const roles = ref([]);
+const groups = ref([]);
 const loading = ref(false);
 const saving = ref(false);
 const dialog = ref(false);
@@ -181,19 +199,36 @@ const grantLoading = ref(false);
 const grantSaving = ref(false);
 const passwordHint = ref('密码至少 8 位，且包含 2 类字符');
 const defaultForm = {
-  id: 0, username: '', password: '', realName: '', email: '', roleIds: [], isAdmin: false, status: true,
+  id: 0, username: '', password: '', realName: '', email: '', roleIds: [], groupIds: [], isAdmin: false, status: true,
   forceMfa: false, accountType: 'permanent', validFrom: '', validUntil: '',
 };
 const form = reactive({ ...defaultForm });
+
+/** 分组下拉项：显示多级路径（如 总公司 / 研发部 / 平台科） */
+const groupOptions = computed(() => {
+  const map = new Map(groups.value.map((g) => [g.id, g]));
+  const labelOf = (g) => {
+    const names = [];
+    let cur = g;
+    let guard = 0;
+    while (cur && guard++ < 30) {
+      names.unshift(cur.name);
+      cur = map.get(cur.parentId) || null;
+    }
+    return names.join(' / ');
+  };
+  return groups.value.map((g) => ({ id: g.id, label: labelOf(g) }));
+});
 
 function fmt(ts) { return ts ? new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false }) : '-'; }
 
 async function load() {
   loading.value = true;
   try {
-    const [u, r, s] = await Promise.all([api.admin.users(), api.admin.roles(), api.admin.settings()]);
+    const [u, r, s, g] = await Promise.all([api.admin.users(), api.admin.roles(), api.admin.settings(), api.admin.groups()]);
     users.value = u.users;
     roles.value = r.roles;
+    groups.value = g.groups || [];
     const rules = s.settings || {};
     passwordHint.value = `密码至少 ${rules.passwordMinLen || 8} 位，且包含 ${rules.passwordMinClasses ?? 2} 类字符（小写/大写/数字/符号）`;
   } catch { /* ignore */ } finally { loading.value = false; }
@@ -211,7 +246,9 @@ function edit(row) {
     ...defaultForm,
     id: row.id, username: row.username, password: '', realName: row.real_name,
     email: row.email || '',
-    roleIds: row.roles.map((r) => r.id), isAdmin: row.isAdmin, status: row.status === 1,
+    roleIds: row.roles.map((r) => r.id),
+    groupIds: (row.groups || []).map((g) => g.id),
+    isAdmin: row.isAdmin, status: row.status === 1,
     forceMfa: Boolean(row.forceMfa), accountType: row.account_type || 'permanent',
     validFrom: row.valid_from ? new Date(row.valid_from * 1000).toISOString().slice(0, 10) : '',
     validUntil: row.valid_until ? new Date(row.valid_until * 1000).toISOString().slice(0, 10) : '',
@@ -228,13 +265,13 @@ async function save() {
     };
     if (editing.value) {
       await api.admin.updateUser(form.id, {
-        realName: form.realName, email: form.email, roleIds: form.roleIds,
+        realName: form.realName, email: form.email, roleIds: form.roleIds, groupIds: form.groupIds,
         isAdmin: form.isAdmin, status: form.status ? 1 : 0, ...extra,
       });
     } else {
       await api.admin.createUser({
         username: form.username, password: form.password, realName: form.realName,
-        email: form.email, roleIds: form.roleIds, isAdmin: form.isAdmin, ...extra,
+        email: form.email, roleIds: form.roleIds, groupIds: form.groupIds, isAdmin: form.isAdmin, ...extra,
       });
     }
     ElMessage.success('保存成功');

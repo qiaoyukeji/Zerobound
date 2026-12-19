@@ -32,6 +32,7 @@ const routes = [
     children: [
       { path: '', name: 'admin-dashboard', component: () => import('./views/admin/Dashboard.vue') },
       { path: 'users', name: 'admin-users', component: () => import('./views/admin/Users.vue') },
+      { path: 'groups', name: 'admin-groups', component: () => import('./views/admin/Groups.vue') },
       { path: 'roles', name: 'admin-roles', component: () => import('./views/admin/Roles.vue') },
       { path: 'apps', name: 'admin-apps', component: () => import('./views/admin/Apps.vue') },
       { path: 'categories', name: 'admin-categories', component: () => import('./views/admin/Categories.vue') },

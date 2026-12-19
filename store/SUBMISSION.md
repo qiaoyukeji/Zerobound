@@ -1,7 +1,8 @@
 # 零界零信任WebVPN · Microsoft Store（微软商店）提交材料
 
-> 适用版本：v2.4.0（MSIX 四段版本 `2.4.0.0`）｜ 更新日期：2026-12-17
-> 上传包：`dist-msix/ZeroBound-2.4.0-x64.msix`
+> 适用版本：v2.5.0（MSIX 四段版本 `2.5.0.0`）｜ 更新日期：2026-12-19
+> 上传包：`dist-msix/ZeroBound-2.5.0-x64.msix`
+> **说明**：项目当前版本为 `2.6.1`（移动端后台适配、Android 客户端与桌面端端口探测修复，见 [`CHANGELOG.md`](../CHANGELOG.md) 与 [`docs/ANDROID.md`](../docs/ANDROID.md)）；本目录的商店 MSIX 包与截图尚未重新生成，仍为 `2.5.0` 产物，待下一次 Windows 桌面构建升版后同步更新（`msix.identity.json` 的 `version` 已同步为 `2.6.1.0`）。Android 端暂未上架任何应用商店（APK 直接分发）。
 > 本文件按 Partner Center「提交 → 各页面」顺序整理，标注「可直接复制」的段落可原样粘贴。
 
 ---
@@ -10,7 +11,7 @@
 
 | 项目 | 状态 | 说明 |
 |---|---|---|
-| MSIX 提交包 | ✅ 已完成 | `dist-msix/ZeroBound-2.4.0-x64.msix`，清单身份与 Partner Center 一致，无占位警告 |
+| MSIX 提交包 | ✅ 已完成 | `dist-msix/ZeroBound-2.5.0-x64.msix`，清单身份与 Partner Center 一致，无占位警告 |
 | 产品标识（Identity / Publisher） | ✅ 已完成 | 已写入本地 `msix.identity.json`（不入库），详见第 1 节 |
 | 商店列表文案 | ✅ 已完成 | 见第 2 节，可直接复制 |
 | 认证说明（中 / 英） | ✅ 已完成 | 见第 3 节，可直接复制 |
@@ -28,9 +29,9 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | `dist-msix/ZeroBound-2.4.0-x64.msix`（42.5 MB） |
+| 文件 | `dist-msix/ZeroBound-2.5.0-x64.msix`（42.5 MB） |
 | 架构 | x64 |
-| 版本 | `2.4.0.0` |
+| 版本 | `2.5.0.0` |
 | 签名 | 无需自签（微软认证通过后由 Store 重签） |
 | 最低系统 | Windows 10 1809（17763）x64 及以上 / Windows 11 |
 | 运行时依赖 | 随包内置 Node.js 运行时与 SQLite；WebView2 Runtime（Windows 11 及已更新 Windows 10 自带） |
@@ -46,7 +47,7 @@
 | Package Family Name（PFN） | `F5E5ADD0.WebVPN_cccrbn06xtbny` |
 | Package SID | `S-1-15-2-3857592621-1753747129-1876041375-3273069663-2578494343-3164227798-3948172576` |
 
-> 重新打包命令：`npm run build:msix`（读取根目录 `msix.identity.json`）。清单文件 `dist-msix/layout-2.4.0.0/AppxManifest.xml` 的 `Identity`、`DisplayName`、`PublisherDisplayName` 应与上表一致。
+> 重新打包命令：`npm run build:msix`（读取根目录 `msix.identity.json`）。清单文件 `dist-msix/layout-2.5.0.0/AppxManifest.xml` 的 `Identity`、`DisplayName`、`PublisherDisplayName` 应与上表一致。
 
 ---
 
@@ -143,7 +144,7 @@ TOTP 验证器
 
 - **版权和商标信息（≤200 字符）**：
   ```
-  © 2026 查文文。保留所有权利。「零界」「零界零信任WebVPN」「ZeroBound」为查文文的产品名称与商标标识，未经书面许可不得使用。
+  © 2026 qiaoyukeji.cn。保留所有权利。「零界」「零界零信任WebVPN」「ZeroBound」为 qiaoyukeji.cn 的产品名称与商标标识，未经书面许可不得使用。
   ```
 - **开发者（Developed by）**：`查文文`
 
@@ -291,7 +292,7 @@ cd .. && npm run screenshots  # 独立演示库 + 无头 Chromium / Edge，输�
 
 ## 7. 许可证与开源合规（Apache-2.0，已完成）
 
-> **结论**：本项目采用 **Apache License 2.0** 开源发布，并已完成合规落地——根目录 `LICENSE`（全文，版权行 `Copyright 2026 查文文 (Zha Wenwen)`）、`NOTICE`、`THIRD-PARTY-NOTICES.md`（由 `npm run notices` 生成，覆盖后端 / 前端 / Rust 依赖与内置 Node.js 运行时），四个清单文件的 `license` 字段均标注 `Apache-2.0`，绿色版 / 单文件版 / MSIX 发行包均随附上述许可文件。
+> **结论**：本项目采用 **Apache License 2.0** 开源发布，并已完成合规落地——根目录 `LICENSE`（全文，版权行 `Copyright 2026 qiaoyukeji.cn`）、`NOTICE`、`THIRD-PARTY-NOTICES.md`（由 `npm run notices` 生成，覆盖后端 / 前端 / Rust 依赖与内置 Node.js 运行时），四个清单文件的 `license` 字段均标注 `Apache-2.0`，绿色版 / 单文件版 / MSIX 发行包均随附上述许可文件。
 
 ### 7.1 为什么选择 Apache-2.0（评估记录）
 
@@ -308,7 +309,7 @@ cd .. && npm run screenshots  # 独立演示库 + 无头 Chromium / Edge，输�
 
 ### 7.2 Apache-2.0 合规清单（均已完成）
 
-- [x] 根目录 `LICENSE`：Apache License 2.0 英文全文，末尾版权行 `Copyright 2026 查文文 (Zha Wenwen)`。
+- [x] 根目录 `LICENSE`：Apache License 2.0 英文全文，末尾版权行 `Copyright 2026 qiaoyukeji.cn`。
 - [x] 根目录 `NOTICE`：产品名、版权、Apache-2.0 声明、源码地址（GitHub / Gitee）与商标声明（对应 Apache-2.0 第 6 条不授予商标权）。
 - [x] 根目录 `THIRD-PARTY-NOTICES.md`：由 `npm run notices`（`scripts/generate-third-party-notices.js`）生成，列出内置 Node.js 运行时、后端与前端全部 npm 依赖、Rust crate 的许可证；发行包（`resources/app/` 与绿色版根目录）随附 `LICENSE` / `NOTICE` / `THIRD-PARTY-NOTICES.md`。
 - [x] `package.json`、`server/package.json`、`web/package.json` 均设 `"license": "Apache-2.0"`、作者与仓库地址；`src-tauri/Cargo.toml` 设 `license = "Apache-2.0"`；`tauri.conf.json` 设版权信息。
@@ -322,7 +323,7 @@ cd .. && npm run screenshots  # 独立演示库 + 无头 Chromium / Edge，输�
 本应用以 Apache License, Version 2.0 许可发布。
 许可证全文：https://www.apache.org/licenses/LICENSE-2.0
 源代码：https://github.com/qiaoyukeji/Zerobound
-Copyright 2026 查文文
+Copyright 2026 qiaoyukeji.cn
 
 除非适用法律要求或书面同意，本软件按「现状」提供，不附带任何明示或暗示的担保或条件。详见许可证全文。
 ```
@@ -351,22 +352,22 @@ Copyright 2026 查文文
 
 **中文**
 ```
-v2.4.0
-• 全新桌面窗口体验：自绘原生风格无边框标题栏（拖动、最小化、最大化 / 还原、关闭），窗口保留系统阴影，边缘缩放与最大化贴靠行为与系统一致。
-• 去网页化视觉：登录页、应用门户与管理后台收敛为紧凑的桌面风格，移除渐变光晕、入场动画与冗余信息；桌面客户端启动后直接进入登录页，不再展示网页版首页。
-• 登录页精简：移除页脚开发者邮箱与端口信息，仅保留安全提示与版本信息。
-• 开源与合规：项目以 Apache License 2.0 开源，随包附 LICENSE、NOTICE 与第三方组件许可声明（THIRD-PARTY-NOTICES.md）。
-• 文档与仓库整理：文档统一归入 docs/，商店材料归入 store/，测试归入 tests/ 与 server/tests/；发行包仅保留运行所需文件。
+v2.5.0
+• 稳定性加固：新增全局渲染错误兜底页与首屏看门狗 / 分块重试，尽量避免页面空白或卡死；修复桌面端标题栏按钮、「打开应用」独立窗口与外部浏览器打开无响应的问题。
+• 门户与后台体验：通知公告支持逐条发布、编辑、删除与置顶；页面标题、按钮与菜单提供「?」解释提示；管理后台左侧导航按功能分组排布；门户名称与文案可由管理员在「系统设置 → 门户文案」自定义。
+• 账号分组：支持单位 / 部门 / 科室等多层嵌套分组，下级成员自动继承上级分组授权，并可按分组分配内网应用。
+• 性能优化：压测并优化高并发登录与多应用访问下的响应速度与内存占用。
+• 品牌与信息展示：展示英文名 ZeroBound 与标语，页面底部提供版权、开源许可、隐私政策、版本信息与当前页面 URL（可复制或浏览器打开）。
 ```
 
 **English**
 ```
-v2.4.0
-- New desktop window experience: a custom native-style borderless title bar (drag, minimize, maximize / restore, close) with system shadow; edge resizing and snap behavior match the system.
-- Less web-like visuals: the login page, portal and admin console are tighter and more desktop-like, with gradient glows, entrance animations and redundant info removed. The desktop app now opens the login page directly instead of the website landing page.
-- Cleaner login page: the developer email and port info have been removed from the footer, leaving only the security hint and version.
-- Open source & compliance: released under the Apache License 2.0, with LICENSE, NOTICE and THIRD-PARTY-NOTICES.md shipped with the package.
-- Docs and repository cleanup: docs moved under docs/, store materials under store/, tests under tests/ and server/tests/; runtime packages keep only the files needed to run.
+v2.5.0
+- Stability hardening: a global render-error fallback page plus first-paint watchdog and chunk retry help prevent blank or frozen pages; fixed unresponsive title-bar controls, the Open App window and the open-in-browser action on desktop.
+- Portal and admin experience: announcements can be published, edited, deleted and pinned one by one; "?" help tips explain pages, buttons and menu items; the admin sidebar is grouped by function; portal name and wording can be customized under Settings.
+- Account groups: multi-level nested groups (company / department / section) with inherited app grants.
+- Performance: load-tested and optimized login and multi-app access under concurrency.
+- Branding and info: shows the English name ZeroBound and slogan; footers display copyright, open-source license, privacy policy, version and the current page URL (copy or open in browser).
 ```
 
 ---
@@ -374,7 +375,7 @@ v2.4.0
 ## 9. Partner Center 提交步骤
 
 1. **创建提交**：Partner Center → 应用与游戏 → 零界零信任WebVPN → 新提交（Products → New submission）。
-2. **包**：上传 `dist-msix/ZeroBound-2.4.0-x64.msix` → 等待验证通过（若提示身份不一致，核对是否为本地 `msix.identity.json` 重新打包的产物）。
+2. **包**：上传 `dist-msix/ZeroBound-2.5.0-x64.msix` → 等待验证通过（若提示身份不一致，核对是否为本地 `msix.identity.json` 重新打包的产物）。
 3. **商店列表**：按第 2 节逐项粘贴（简短描述、详细描述、新增功能、产品功能、关键词、版权、开发者、支持信息、隐私政策 URL、附加许可条款）。
 4. **年龄分级**：按第 4 节作答 IARC 问卷并保存。
 5. **定价与可用性**：免费；市场默认全部；发布计划立即。
@@ -391,7 +392,7 @@ v2.4.0
 | 清单身份与 Partner Center 不一致 | 确认 `msix.identity.json` 为真实值后 `npm run build:msix` 重打包再上传 |
 | 隐私政策链接无法访问 / 内容不符 | 确认仓库已公开且 `https://github.com/qiaoyukeji/Zerobound/blob/main/docs/PRIVACY.md` 可直接访问，内容与第 6 节行为声明一致 |
 | 审核员无法登录 | 认证说明中写明默认账号 `admin / Admin@123456` 与验证码步骤；说明首次启动需等待 1–3 秒 |
-| 应用启动后空白 / 报错 | 确认上传包由 `dist-msix/layout-2.4.0.0/` 经 `makeappx` 打包，`node-server.exe` 与 `resources/app` 完整 |
+| 应用启动后空白 / 报错 | 确认上传包由 `dist-msix/layout-2.5.0.0/` 经 `makeappx` 打包，`node-server.exe` 与 `resources/app` 完整 |
 | 截图数量不足 / 分辨率不符 | 使用 `store/screenshots/` 下 6 张 1920×1080 PNG；如页面有改动可 `npm run screenshots` 重新生成 |
 | 声明收集数据但隐私政策未覆盖 | 保持「不收集数据」声明，隐私政策中明确所有数据仅存本机 |
 | 「附加许可条款」与开源许可证冲突 | 已采用 Apache-2.0，务必填写 7.3 的声明文本（或 LICENSE 链接），不要留空 |
@@ -412,5 +413,8 @@ v2.4.0
 
 | 日期 | 内容 |
 |---|---|
+| 2026-12-19 | v2.6.1：移动端管理后台适配（窄屏抽屉侧栏、表格横向滚动、弹窗 / 表单上下排布）、Android 客户端忽略系统字体缩放、桌面端端口探测避开通配地址占用、新增 `npm run test:mobile` 移动端走查；本商店 MSIX 包未改动，仍为 `2.5.0.0`（下次桌面构建随 `2.6.1` 重新生成） |
+| 2026-12-19 | v2.6.0：新增 Android 客户端（APK，填写服务端对外地址即可使用，`npm run build:android` 构建并校验）；本商店 MSIX 包未改动，仍为 `2.5.0.0`（下次桌面构建随 `2.6.0` 重新生成） |
+| 2026-12-19 | v2.5.0：稳定性加固（渲染错误兜底、首屏看门狗、界面冒烟测试）、桌面端远程页面 IPC 授权修复（标题栏 / 独立应用窗口 / 外部浏览器）、公告逐条管理与置顶、解释提示、账号分组多层嵌套授权、后台侧栏分组、门户文案自定义、当前页面 URL 与统一页脚、版本号与构建日期同步为 `2.5.0` / `2026-12-19`（MSIX `2.5.0.0`） |
 | 2026-12-17 | v2.4.0：去网页化界面与自绘无边框标题栏；登录页移除开发者邮箱与端口信息；Apache-2.0 许可资料（`LICENSE` / `NOTICE` / `THIRD-PARTY-NOTICES.md`）与清单 license 字段；隐私政策改为 GitHub 链接 `docs/PRIVACY.md`；生成 6 张 1920×1080 商店截图；目录结构重组（`docs/`、`store/`、`tests/`） |
 | 2026-12-17 | 按真实产品标识 `F5E5ADD0.WebVPN` 重新打包；补充关键词、版权、开发者、受限功能声明、英文认证说明、IARC 答案、许可证方案与第三方许可清单；隐私政策页填入联系邮箱与支持页面 |

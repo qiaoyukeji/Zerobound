@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#4062B8</color>
+    <color name="brand_dark">#34509C</color>
+    <color name="page_bg">#F3F5F9</color>
+    <color name="ink">#1B2434</color>
+    <color name="ic_launcher_background">#3D5CB0</color>
+</resources>

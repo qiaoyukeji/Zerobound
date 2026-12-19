@@ -2,12 +2,19 @@
   <div class="page-wrap">
     <div class="page-head">
       <div>
-        <h2 class="page-title">告警中心</h2>
+        <h2 class="page-title">
+          告警中心
+          <HelpTip content="汇总异常登录、新设备/新 IP 登录、高频访问、策略拒绝、MFA 失败等安全事件；可在此标记已处理、删除告警或发送测试通知。告警阈值与通知渠道在「系统设置」中配置。" :width="320" />
+        </h2>
         <p class="page-sub">异常登录、高频访问、策略拦截等安全事件的集中视图</p>
       </div>
       <div class="head-actions">
-        <el-button :icon="Refresh" @click="load">刷新</el-button>
-        <el-button :icon="Bell" @click="testNotify" :loading="testing">测试通知</el-button>
+        <el-tooltip content="重新读取告警列表与未处理数量" placement="top">
+          <el-button :icon="Refresh" @click="load">刷新</el-button>
+        </el-tooltip>
+        <el-tooltip content="按当前 Webhook / 邮件配置发送一条测试告警，用于验证通知渠道是否可达" placement="top">
+          <el-button :icon="Bell" @click="testNotify" :loading="testing">测试通知</el-button>
+        </el-tooltip>
       </div>
     </div>
 
@@ -89,6 +96,7 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import { Refresh, Bell } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { api } from '../../api';
+import HelpTip from '../../components/HelpTip.vue';
 
 const alerts = ref([]);
 const total = ref(0);

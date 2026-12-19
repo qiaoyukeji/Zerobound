@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  零界零信任WebVPN Android 客户端网络策略：
+  - 允许明文 HTTP：兼容内网 / 局域网常见部署（引导页同时提示公网建议使用 HTTPS）；
+  - HTTPS 信任系统根证书与用户手动安装的 CA（便于内网自签 CA 场景）；
+  - 自签 / 异常证书由应用内弹窗要求用户显式确认，不静默放行。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

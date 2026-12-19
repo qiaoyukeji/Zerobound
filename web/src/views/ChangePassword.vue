@@ -38,6 +38,10 @@
 
       <div class="cp-footer">修改成功后，登录页的默认账号密码提示将自动隐藏。</div>
     </div>
+
+    <div class="cp-bottom">
+      <AppFooter variant="compact" />
+    </div>
   </div>
 </template>
 
@@ -47,6 +51,7 @@ import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import ThemeSwitcher from '../components/ThemeSwitcher.vue';
 import BrandLogo from '../components/BrandLogo.vue';
+import AppFooter from '../components/AppFooter.vue';
 import { api } from '../api';
 import { clearSessionCache } from '../router';
 
@@ -127,4 +132,5 @@ onMounted(load);
 .cp-hint { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--text-tertiary, #6b7280); }
 .cp-submit { width: 100%; margin-top: 4px; }
 .cp-footer { margin-top: 14px; text-align: center; font-size: 12px; color: var(--text-tertiary, #6b7280); }
+.cp-bottom { width: 100%; max-width: 860px; margin-top: 14px; }
 </style>

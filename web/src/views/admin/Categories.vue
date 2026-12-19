@@ -2,12 +2,19 @@
   <div class="page-wrap">
     <div class="page-head">
       <div>
-        <h2 class="page-title">应用分类</h2>
+        <h2 class="page-title">
+          应用分类
+          <HelpTip content="分类用于员工门户「内网应用」的分组展示与排序（如 办公系统 / 研发平台 / 财务系统）；排序值越小越靠前。" />
+        </h2>
         <p class="page-sub">创建内网应用分类，前台门户将按分类分组展示应用；排序值越小越靠前</p>
       </div>
       <div class="head-actions">
-        <el-button :icon="Refresh" @click="load">刷新</el-button>
-        <el-button type="primary" :icon="Plus" @click="openCreate">新建分类</el-button>
+        <el-tooltip content="重新读取分类列表与应用数量" placement="top">
+          <el-button :icon="Refresh" @click="load">刷新</el-button>
+        </el-tooltip>
+        <el-tooltip content="新建一个应用分类，随后可在内网应用中选择归属分类" placement="top">
+          <el-button type="primary" :icon="Plus" @click="openCreate">新建分类</el-button>
+        </el-tooltip>
       </div>
     </div>
 
@@ -65,6 +72,7 @@ import { ref, reactive, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Refresh } from '@element-plus/icons-vue';
 import { api } from '../../api';
+import HelpTip from '../../components/HelpTip.vue';
 
 const rows = ref([]);
 const loading = ref(false);

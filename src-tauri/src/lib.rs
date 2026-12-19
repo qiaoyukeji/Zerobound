@@ -10,6 +10,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ const SHOW_MAGIC: &[u8] = b"zerobound-show";
 
 /// 全局 AppHandle：供单实例监听线程唤醒主窗口
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+/// 独立应用窗口编号：避免同一进程多次打开应用时 WebView 窗口标签冲突
+static APP_WINDOW_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// 后端起停与托盘状态
 struct BackendState {
@@ -120,6 +123,24 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// 系统默认浏览器打开 http/https 地址（Windows / macOS / Linux）
+fn open_url_in_system_browser(url: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
 /// 在默认浏览器中打开当前服务地址（托盘菜单「在浏览器中打开」）
 fn open_in_browser(app: &AppHandle) {
     let url = app
@@ -127,20 +148,56 @@ fn open_in_browser(app: &AppHandle) {
         .and_then(|st| read_runtime(&st.runtime_file))
         .map(|info| format!("{}/login", info.url.trim_end_matches('/')))
         .unwrap_or_else(|| "http://127.0.0.1:18080/login".to_string());
-    #[cfg(target_os = "windows")]
-    {
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
-            .spawn();
+    open_url_in_system_browser(&url);
+}
+
+/// 是否允许打开的 Web 地址（仅 http/https，拒绝含空白与控制字符的输入）
+fn is_http_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+        && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// 在系统默认浏览器打开链接 / 当前页面地址（前端「浏览器打开」「隐私政策」入口）
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let target = url.trim();
+    if !is_http_url(target) {
+        return Err("仅支持打开 http/https 地址".to_string());
     }
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open").arg(&url).spawn();
+    open_url_in_system_browser(target);
+    Ok(())
+}
+
+/// 在桌面客户端内打开独立的应用窗口（/p/:id/）：
+/// 使用与主窗口相同的 WebView2 用户数据目录，共享服务端会话 Cookie；
+/// 关闭该窗口仅关闭自身，不影响主窗口隐藏到托盘。
+#[tauri::command]
+async fn open_app_window(app: AppHandle, url: String, title: String) -> Result<(), String> {
+    let target = url.trim();
+    if !is_http_url(target) {
+        return Err("仅支持打开 http/https 地址".to_string());
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
-    }
+    let parsed_url = target
+        .parse()
+        .map_err(|e| format!("地址格式无效: {}", e))?;
+    let seq = APP_WINDOW_SEQ.fetch_add(1, Ordering::Relaxed);
+    let label = format!("app-{}-{}", std::process::id(), seq);
+    let app_title = title.trim();
+    let window_title = if app_title.is_empty() {
+        "内网应用 · 零界零信任WebVPN".to_string()
+    } else {
+        format!("{} · 零界零信任WebVPN", app_title)
+    };
+    WebviewWindowBuilder::new(&app, label, WebviewUrl::External(parsed_url))
+        .title(window_title)
+        .inner_size(1180.0, 780.0)
+        .min_inner_size(720.0, 480.0)
+        .center()
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("打开应用窗口失败: {}", e))?;
+    Ok(())
 }
 
 /// 更新托盘状态：状态栏文字 + 悬停提示（例："运行中 · 127.0.0.1:18080"）
@@ -225,12 +282,20 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![win_control, win_state])
-        // 关闭窗口时仅隐藏到系统托盘，托盘「退出」才真正结束程序
+        .invoke_handler(tauri::generate_handler![
+            win_control,
+            win_state,
+            open_app_window,
+            open_external_url
+        ])
+        // 关闭主窗口时仅隐藏到系统托盘（托盘「退出」才真正结束程序）；
+        // 内网应用子窗口允许正常关闭，不拦截 CloseRequested。
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
         })
         .setup(|app| {

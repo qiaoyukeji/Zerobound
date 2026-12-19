@@ -39,16 +39,20 @@
             <el-tag :type="row.enabled ? 'success' : 'info'" size="small">{{ row.enabled ? '启用' : '下线' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column min-width="180">
+        <el-table-column min-width="200">
           <template #header>
-            授权范围 <HelpTip content="哪些账号可访问该应用：「账号」为直接授权，「角色」为通过角色批量继承。" />
+            授权范围 <HelpTip content="哪些账号可访问该应用：「账号」为直接授权，「角色」为通过角色批量继承，「分组」为通过账号分组继承（含上级分组）。三种方式并集生效。" :width="300" />
           </template>
           <template #default="{ row }">
-            <el-tooltip :content="`直接授权 ${row.direct_user_count || 0} 个账号 · 角色继承 ${row.role_count || 0} 个角色`" placement="top">
+            <el-tooltip
+              :content="`直接授权 ${row.direct_user_count || 0} 个账号 · 角色继承 ${row.role_count || 0} 个角色 · 分组授权 ${row.group_count || 0} 个分组`"
+              placement="top"
+            >
               <div class="grant-summary">
                 <span v-if="row.direct_user_count" class="grant-badge direct">账号 {{ row.direct_user_count }}</span>
                 <span v-if="row.role_count" class="grant-badge role">角色 {{ row.role_count }}</span>
-                <span v-if="!row.direct_user_count && !row.role_count" class="text-muted">未授权</span>
+                <span v-if="row.group_count" class="grant-badge group">分组 {{ row.group_count }}</span>
+                <span v-if="!row.direct_user_count && !row.role_count && !row.group_count" class="text-muted">未授权</span>
               </div>
             </el-tooltip>
           </template>
@@ -74,10 +78,13 @@
             <span v-if="!row.header_rules?.length && !row.upstream_proxy" class="text-muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="340" fixed="right">
+        <el-table-column label="操作" width="400" fixed="right">
           <template #default="{ row }">
-            <el-tooltip content="把该应用直接授权给指定账号（最快捷）" placement="top">
+            <el-tooltip content="把该应用直接授权给指定账号" placement="top">
               <el-button link type="primary" @click="assignUsers(row)">分配用户</el-button>
+            </el-tooltip>
+            <el-tooltip content="把该应用授权给账号分组，分组及下级分组成员自动继承" placement="top">
+              <el-button link type="primary" @click="assignGroups(row)">分配分组</el-button>
             </el-tooltip>
             <el-tooltip content="修改该应用的地址、路径与安全配置" placement="top">
               <el-button link type="primary" @click="edit(row)">编辑</el-button>
@@ -86,7 +93,7 @@
               <el-button link type="primary" @click="check(row)">连通检测</el-button>
             </el-tooltip>
             <el-tooltip content="在新窗口以当前登录态打开该应用" placement="top">
-              <el-button link type="primary" @click="openApp(row)">打开</el-button>
+              <el-button link type="primary" @click="openApp(row)" title="在桌面应用窗口或浏览器新标签打开该应用门户">打开</el-button>
             </el-tooltip>
             <el-tooltip content="删除应用及其全部授权" placement="top">
               <el-button link type="danger" @click="remove(row)">删除</el-button>
@@ -251,7 +258,7 @@
     <!-- 分配用户：直接把应用授权给指定账号，无需经过角色 -->
     <el-dialog v-model="grantDialog" :title="`分配用户 · ${grantAppName}`" width="560px">
       <p class="text-muted" style="margin-top:0">
-        勾选可直接访问该应用的账号。带「角色」标记的用户已通过角色继承获得权限，无需重复勾选。保存后立即生效。
+        勾选可直接访问该应用的账号。带「角色」或「分组」标记的用户已通过对应渠道继承获得权限，无需重复勾选。保存后立即生效。
       </p>
       <div class="grant-toolbar">
         <el-input v-model="grantSearch" placeholder="搜索账号/姓名" clearable style="width:220px" />
@@ -264,6 +271,7 @@
           <span class="grant-name">{{ u.realName || u.username }}</span>
           <span class="text-muted grant-account">@{{ u.username }}</span>
           <el-tag v-if="u.viaRole" size="small" type="info" effect="plain">角色</el-tag>
+          <el-tag v-if="u.viaGroup" size="small" type="success" effect="plain">分组</el-tag>
           <el-tag v-if="u.isAdmin" size="small" type="warning" effect="plain">管理员</el-tag>
         </label>
         <el-empty v-if="!filteredGrantUsers.length" description="没有匹配的账号" :image-size="60" />
@@ -274,15 +282,41 @@
         <el-button type="primary" :loading="grantSaving" @click="saveGrants">保存授权</el-button>
       </template>
     </el-dialog>
+
+    <!-- 分配分组：把应用授权给账号分组，下级分组成员自动继承 -->
+    <el-dialog v-model="groupDialog" :title="`分配分组 · ${groupAppName}`" width="560px">
+      <p class="text-muted" style="margin-top:0">
+        勾选可访问该应用的账号分组。对上级分组授权后，其下级分组的成员会自动继承访问权限；与账号、角色授权并集生效。
+      </p>
+      <div class="grant-toolbar">
+        <el-input v-model="groupSearch" placeholder="搜索分组名称" clearable style="width:220px" :prefix-icon="Search" />
+        <el-button link type="primary" @click="selectAllVisibleGroups">全选当前结果</el-button>
+        <el-button link @click="clearGroupGrants">清空选择</el-button>
+      </div>
+      <div class="grant-list" v-loading="groupLoading">
+        <label v-for="g in filteredGrantGroups" :key="g.id" class="grant-row">
+          <el-checkbox v-model="g.granted" />
+          <span class="grant-name">{{ g.pathLabel }}</span>
+          <span class="text-muted grant-account">{{ g.memberCount || 0 }} 人</span>
+        </label>
+        <el-empty v-if="!filteredGrantGroups.length" description="暂无账号分组，请先在「账号分组」中创建" :image-size="60" />
+      </div>
+      <template #footer>
+        <span class="text-muted grant-count">已选 {{ grantGroups.filter(g => g.granted).length }} 个分组</span>
+        <el-button @click="groupDialog = false">取消</el-button>
+        <el-button type="primary" :loading="groupSaving" @click="saveGroupGrants">保存授权</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus, Refresh, Delete, Connection, Right, QuestionFilled } from '@element-plus/icons-vue';
+import { Plus, Refresh, Delete, Connection, Right, QuestionFilled, Search } from '@element-plus/icons-vue';
 import { api } from '../../api';
 import { ICON_NAMES, iconKind, iconUrl, iconComponent } from '../../icon';
+import { openAppUrl } from '../../desktop';
 import HelpTip from '../../components/HelpTip.vue';
 
 const apps = ref([]);
@@ -298,6 +332,18 @@ const grantUsers = ref([]);
 const grantSearch = ref('');
 const grantLoading = ref(false);
 const grantSaving = ref(false);
+const groupDialog = ref(false);
+const groupAppId = ref(0);
+const groupAppName = ref('');
+const grantGroups = ref([]);
+const groupSearch = ref('');
+const groupLoading = ref(false);
+const groupSaving = ref(false);
+const filteredGrantGroups = computed(() => {
+  const q = groupSearch.value.trim().toLowerCase();
+  if (!q) return grantGroups.value;
+  return grantGroups.value.filter((g) => String(g.pathLabel || g.name || '').toLowerCase().includes(q));
+});
 const filteredGrantUsers = computed(() => {
   const q = grantSearch.value.trim().toLowerCase();
   if (!q) return grantUsers.value;
@@ -424,7 +470,13 @@ async function check(row) {
   }
 }
 
-function openApp(row) { window.open(`/p/${row.id}/`, '_blank'); }
+async function openApp(row) {
+  try {
+    await openAppUrl(row.id, row.name);
+  } catch (err) {
+    ElMessage.error(err?.message || '打开应用失败，请检查服务状态');
+  }
+}
 
 async function assignUsers(row) {
   grantAppId.value = row.id;
@@ -438,6 +490,46 @@ async function assignUsers(row) {
     grantUsers.value = data.users;
   } catch { /* ignore */ } finally { grantLoading.value = false; }
 }
+async function assignGroups(row) {
+  groupAppId.value = row.id;
+  groupAppName.value = row.name;
+  groupSearch.value = '';
+  grantGroups.value = [];
+  groupDialog.value = true;
+  groupLoading.value = true;
+  try {
+    const data = await api.admin.appGroups(row.id);
+    const list = data.groups || [];
+    const byId = new Map(list.map((g) => [g.id, g]));
+    grantGroups.value = list.map((g) => {
+      const names = [];
+      let cur = g;
+      let guard = 0;
+      while (cur && guard++ < 30) {
+        names.unshift(cur.name);
+        cur = byId.get(cur.parent_id) || byId.get(cur.parentId) || null;
+      }
+      return { ...g, pathLabel: names.join(' / ') };
+    });
+  } catch { /* ignore */ } finally { groupLoading.value = false; }
+}
+function selectAllVisibleGroups() {
+  for (const g of filteredGrantGroups.value) g.granted = true;
+}
+function clearGroupGrants() {
+  for (const g of grantGroups.value) g.granted = false;
+}
+async function saveGroupGrants() {
+  groupSaving.value = true;
+  try {
+    const groupIds = grantGroups.value.filter((g) => g.granted).map((g) => g.id);
+    await api.admin.setAppGroups(groupAppId.value, groupIds);
+    ElMessage.success('分组授权已保存，分组及下级分组成员将自动继承');
+    groupDialog.value = false;
+    await load();
+  } catch { /* ignore */ } finally { groupSaving.value = false; }
+}
+
 function selectAllVisible() {
   for (const u of filteredGrantUsers.value) u.granted = true;
 }
@@ -492,13 +584,16 @@ onMounted(load);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
+  gap: 6px;
+  min-width: 32px;
   height: 32px;
+  padding: 0 8px;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 8px;
   background: var(--fill, #f5f7fa);
 }
 .icon-preview img { width: 20px; height: 20px; object-fit: contain; }
+.icon-preview .text-muted { white-space: nowrap; font-size: 12px; }
 .header-rule { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .target-preview {
   margin-top: 6px; padding: 6px 10px; border-radius: 6px;
@@ -529,6 +624,7 @@ onMounted(load);
 .grant-badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; line-height: 18px; }
 .grant-badge.direct { background: var(--brand-100, #dbeafe); color: var(--brand-700, #1d4ed8); }
 .grant-badge.role { background: var(--fill, #f1f5f9); color: var(--text-2, #64748b); }
+.grant-badge.group { background: #dcfce7; color: #166534; }
 .grant-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .grant-list { max-height: 360px; overflow-y: auto; border: 1px solid var(--border, #e5e7eb); border-radius: 8px; }
 .grant-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; border-bottom: 1px solid var(--border, #e5e7eb); }
@@ -537,4 +633,9 @@ onMounted(load);
 .grant-name { font-weight: 500; }
 .grant-account { font-size: 12px; }
 .grant-count { margin-right: auto; font-size: 12px; }
+/* 窄屏弹窗：图标预览不与下拉同排被挤压，保证 32×32 完整显示并在下一行左对齐 */
+@media (max-width: 768px) {
+  .icon-preview { flex: none; }
+  .url-preview { padding: 8px 10px; }
+}
 </style>

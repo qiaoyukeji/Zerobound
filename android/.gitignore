@@ -1,0 +1,19 @@
+# Gradle 与构建产物
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 本机 SDK 路径
+local.properties
+
+# 发布签名材料（密钥与口令严禁入库；构建脚本在缺失时以调试签名兜底）
+keystore.properties
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml

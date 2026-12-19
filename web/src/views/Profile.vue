@@ -1,7 +1,13 @@
 <template>
-  <div>
+  <div class="profile-page">
     <header class="topbar">
-      <div class="brand"><BrandLogo variant="mark" />个人中心</div>
+      <div class="brand">
+        <BrandLogo variant="mark" />
+        <span class="brand-text">
+          <span class="brand-name">个人中心</span>
+          <span class="brand-sub">{{ PRODUCT_NAME_EN }} · {{ BRAND_SLOGAN }}</span>
+        </span>
+      </div>
       <div class="actions">
         <ThemeSwitcher />
         <el-button text @click="router.push('/portal')">返回门户</el-button>
@@ -139,6 +145,8 @@
       </div>
     </main>
 
+    <AppFooter />
+
     <!-- MFA 启用向导 -->
     <el-dialog v-model="setupVisible" title="启用双因素认证" width="460px" :close-on-click-modal="false">
       <ol class="setup-steps">
@@ -195,6 +203,8 @@ import { User, Message } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import ThemeSwitcher from '../components/ThemeSwitcher.vue';
 import BrandLogo from '../components/BrandLogo.vue';
+import AppFooter from '../components/AppFooter.vue';
+import { PRODUCT_NAME_EN, BRAND_SLOGAN } from '../version';
 import { api } from '../api';
 import { clearSessionCache } from '../router';
 
@@ -453,7 +463,11 @@ onMounted(load);
 </script>
 
 <style scoped>
-.card-head { display: flex; align-items: center; justify-content: space-between; }
+.profile-page { min-height: 100%; display: flex; flex-direction: column; background: var(--bg-app); }
+.profile-page .portal-main { flex: 1 1 auto; width: 100%; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.card-head > span { display: inline-flex; align-items: center; gap: 6px; line-height: 1.4; }
+.card-head .el-icon { font-size: 16px; flex: none; }
 .mfa-card { margin-bottom: 20px; }
 .mfa-desc { color: var(--text-secondary, #6b7280); font-size: 13px; line-height: 1.7; margin: 0 0 14px; }
 .mfa-status { margin-bottom: 14px; }

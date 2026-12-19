@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-win-control"
+description = "Enables the win_control command without any pre-configured scope."
+commands.allow = ["win_control"]
+
+[[permission]]
+identifier = "deny-win-control"
+description = "Denies the win_control command without any pre-configured scope."
+commands.deny = ["win_control"]

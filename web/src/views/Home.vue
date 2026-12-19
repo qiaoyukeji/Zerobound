@@ -97,9 +97,7 @@
       </section>
     </main>
 
-    <footer class="home-footer">
-      <VersionInfo variant="footer" />
-    </footer>
+    <AppFooter />
   </div>
 </template>
 
@@ -113,7 +111,7 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import BrandLogo from '../components/BrandLogo.vue';
 import ThemeSwitcher from '../components/ThemeSwitcher.vue';
-import VersionInfo from '../components/VersionInfo.vue';
+import AppFooter from '../components/AppFooter.vue';
 import { api } from '../api';
 
 const router = useRouter();
@@ -226,7 +224,7 @@ onMounted(async () => {
 .cta h2 { margin: 0 0 8px; font-size: 22px; }
 .cta p { margin: 0; opacity: .85; font-size: 13px; }
 .cta :deep(.t-button--theme-primary) { --td-brand-color: #fff; }
-.home-footer { border-top: 1px solid var(--border-subtle); }
+.app-footer { margin-top: 0; }
 
 @media (max-width: 900px) {
   .hero { grid-template-columns: 1fr; padding-top: 48px; gap: 36px; }

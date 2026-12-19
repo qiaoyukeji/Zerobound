@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>页面无法打开 · 零界零信任WebVPN</title>
+<style>
+  :root {
+    --bg: #f3f5f9;
+    --card: #ffffff;
+    --ink: #1b2434;
+    --ink-2: #5b6678;
+    --ink-3: #8a94a6;
+    --line: #e3e8f0;
+    --brand: #4062b8;
+    --brand-soft: #eef2fb;
+    --warn: #b7791f;
+    --warn-bg: #fff6e5;
+    --warn-line: #f1d6a4;
+    --shadow: 0 18px 48px rgba(27, 36, 52, 0.12), 0 2px 8px rgba(27, 36, 52, 0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1b2029;
+      --card: #232a35;
+      --ink: #eef2f8;
+      --ink-2: #b3bdcc;
+      --ink-3: #7f8a9a;
+      --line: #333d4c;
+      --brand: #6e8ee0;
+      --brand-soft: #27324a;
+      --warn: #e2b15c;
+      --warn-bg: #372d1a;
+      --warn-line: #5c4a26;
+      --shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    font-size: 14px; line-height: 1.6;
+    display: flex; flex-direction: column;
+    padding: max(20px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
+  }
+  .wrap { width: 100%; max-width: 420px; margin: auto; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    box-shadow: var(--shadow); padding: 26px 22px 22px;
+  }
+  .icon {
+    width: 54px; height: 54px; margin: 0 auto 14px; border-radius: 16px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn);
+  }
+  .icon svg { width: 28px; height: 28px; }
+  h1 { margin: 0; text-align: center; font-size: 18px; font-weight: 700; }
+  .desc { margin: 8px 0 0; text-align: center; font-size: 13px; color: var(--ink-2); word-break: break-word; }
+  .details {
+    margin: 18px 0 0; padding: 12px 14px; border-radius: 12px;
+    background: var(--bg); border: 1px solid var(--line); font-size: 12px;
+  }
+  .row { display: flex; gap: 10px; padding: 3px 0; }
+  .row .k { flex: none; width: 72px; color: var(--ink-3); }
+  .row .v { flex: 1; min-width: 0; color: var(--ink-2); word-break: break-all; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; }
+  .row.hidden { display: none; }
+  .actions { display: flex; flex-direction: column; gap: 10px; margin-top: 20px; }
+  .btn {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    height: 46px; border-radius: 12px; text-decoration: none; font-size: 14.5px; font-weight: 600;
+    border: 1px solid transparent; cursor: pointer;
+  }
+  .btn.primary { background: linear-gradient(135deg, #5b7fd4, #34509c); color: #fff; box-shadow: 0 8px 18px rgba(52, 80, 156, 0.28); }
+  .btn.ghost { background: transparent; color: var(--ink-2); border-color: var(--line); }
+  .btn:active { opacity: .9; }
+  .tips { margin: 16px 0 0; padding: 12px 13px; border-radius: 12px; background: var(--brand-soft); color: var(--ink-2); font-size: 11.5px; line-height: 1.7; }
+  .foot { margin-top: 16px; text-align: center; font-size: 11px; color: var(--ink-3); }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3.5 22 20H2L12 3.5z"></path>
+          <path d="M12 9.5v5"></path>
+          <circle cx="12" cy="17.2" r=".6" fill="currentColor"></circle>
+        </svg>
+      </div>
+      <h1 id="title">页面无法打开</h1>
+      <p class="desc" id="desc">无法连接到服务端，请检查网络与服务端状态后重试。</p>
+
+      <div class="details">
+        <div class="row" id="rowServer"><span class="k">服务端</span><span class="v" id="server"></span></div>
+        <div class="row" id="rowUrl"><span class="k">访问地址</span><span class="v" id="url"></span></div>
+        <div class="row" id="rowCode"><span class="k">错误码</span><span class="v" id="code"></span></div>
+      </div>
+
+      <div class="actions">
+        <a class="btn primary" href="zb://retry">重新加载</a>
+        <a class="btn ghost" href="zb://setup">更换服务器地址</a>
+      </div>
+
+      <div class="tips">
+        若持续失败：确认服务端已启动且手机可访问该地址与端口（局域网地址、防火墙、端口映射），或更换为正确的服务端地址。
+      </div>
+    </div>
+    <div class="foot" id="foot">零界零信任WebVPN · Android 客户端</div>
+  </div>
+<script>
+(function () {
+  var params = new URLSearchParams(location.search || '');
+  var title = params.get('title') || '';
+  var desc = params.get('desc') || '';
+  var code = params.get('code') || '';
+  var url = params.get('url') || '';
+  var server = params.get('server') || '';
+  var version = params.get('version') || '';
+
+  if (title) document.getElementById('title').textContent = title;
+  if (desc) document.getElementById('desc').textContent = desc;
+  function setRow(rowId, valueId, value) {
+    var row = document.getElementById(rowId);
+    if (!row) return;
+    if (value) {
+      document.getElementById(valueId).textContent = value;
+    } else {
+      row.classList.add('hidden');
+    }
+  }
+  setRow('rowServer', 'server', server);
+  setRow('rowUrl', 'url', url);
+  setRow('rowCode', 'code', code);
+  if (version) document.getElementById('foot').textContent = '零界零信任WebVPN · Android 客户端 v' + version;
+})();
+</script>
+</body>
+</html>

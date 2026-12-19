@@ -26,6 +26,9 @@ const alert = require('./alert');
 const { createUpstreamAgent } = require('./proxy-agent');
 const { logger } = require('./logger');
 
+// 代理请求热路径：预编译应用查询，避免每个请求重复编译 SQL
+const stmtEnabledApp = db.prepare('SELECT * FROM apps WHERE id = ? AND enabled = 1');
+
 const HOP_BY_HOP = ['set-cookie', 'connection', 'keep-alive', 'proxy-authenticate',
   'proxy-authorization', 'te', 'trailers', 'transfer-encoding', 'upgrade'];
 
@@ -340,7 +343,7 @@ function createProxyHandler() {
     const started = Date.now();
     const match = req.path.match(/^\/(\d+)(?:\/(.*))?$/);
     const appId = match ? Number(match[1]) : 0;
-    const appRow = db.prepare('SELECT * FROM apps WHERE id = ? AND enabled = 1').get(appId);
+    const appRow = stmtEnabledApp.get(appId);
     const user = getSessionUser(req);
     const detail = match && match[2] ? '/' + match[2] : '/';
 
@@ -430,7 +433,7 @@ function createUpgradeHandler(proxyHandler) {
     const match = pathname.match(/^\/p\/(\d+)(?:\/(.*))?$/);
     if (!match) { socket.destroy(); return; }
     const appId = Number(match[1]);
-    const appRow = db.prepare('SELECT * FROM apps WHERE id = ? AND enabled = 1').get(appId);
+    const appRow = stmtEnabledApp.get(appId);
     if (!appRow) { socket.destroy(); return; }
 
     const tokenMatch = String(req.headers.cookie || '').match(cookieRe);

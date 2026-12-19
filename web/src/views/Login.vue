@@ -5,10 +5,12 @@
       <ThemeSwitcher />
     </div>
 
-    <div class="login-card">
+    <div class="login-card-wrap">
+      <div class="login-card">
       <div class="login-brand">
-        <img class="login-mark" src="/logo-mark.svg" alt="" />
+        <img class="login-mark" src="/logo-mark.svg" :alt="`${PRODUCT_NAME_EN} 标识`" />
         <h1 class="login-title">{{ siteName }}</h1>
+        <div class="login-brand-en">{{ PRODUCT_NAME_EN }} · {{ BRAND_SLOGAN }}</div>
         <p>零信任 WebVPN 应用门户 · 安全接入内网业务</p>
       </div>
 
@@ -94,7 +96,11 @@
       </t-form>
 
       <div class="login-footer">禁止共享账号 · 离席请退出</div>
-      <div class="login-ver">{{ VERSION_LABEL }} · {{ EDITION }}</div>
+      </div>
+    </div>
+
+    <div class="login-bottom">
+      <AppFooter variant="compact" />
     </div>
   </div>
 </template>
@@ -111,10 +117,11 @@ const ElMessage = {
   error: (m) => MessagePlugin.error(m),
 };
 import ThemeSwitcher from '../components/ThemeSwitcher.vue';
+import AppFooter from '../components/AppFooter.vue';
 import { api } from '../api';
 import { clearSessionCache } from '../router';
 import { isDesktopShell } from '../desktop';
-import { VERSION_LABEL, EDITION } from '../version';
+import { PRODUCT_NAME_EN, BRAND_SLOGAN } from '../version';
 
 const router = useRouter();
 const route = useRoute();
@@ -358,8 +365,12 @@ onMounted(async () => {
 .send-code-btn { flex: none; white-space: nowrap; }
 .trust-check { font-size: 13px; }
 .otp-input :deep(input) { letter-spacing: 6px; font-size: 20px; text-align: center; font-variant-numeric: tabular-nums; }
-.login-brand { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.login-brand { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .login-mark { width: 46px; height: 46px; display: block; }
+.login-brand-en {
+  font-size: 11px; font-weight: 600; letter-spacing: .4px; line-height: 1.45;
+  color: var(--brand-500); text-align: center;
+}
 .login-brand h1.login-title {
   margin: 4px 0 0; font-size: 19px; font-weight: 650; letter-spacing: .2px;
   color: var(--text-primary);

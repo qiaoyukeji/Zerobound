@@ -1,6 +1,6 @@
 [package]
 name = "ztportal"
-version = "2.4.0"
+version = "2.6.1"
 description = "零界零信任WebVPN应用门户桌面客户端"
 authors = ["查文文 <wenwenzha@outlook.com>"]
 license = "Apache-2.0"

@@ -1,6 +1,6 @@
 {
   "name": "ztportal-desktop",
-  "version": "2.4.0",
+  "version": "2.6.1",
   "private": true,
   "license": "Apache-2.0",
   "author": "查文文 <wenwenzha@outlook.com>",
@@ -22,7 +22,12 @@
     "check:env": "node scripts/build-desktop.js --check",
     "build:msix": "node scripts/build-msix.js",
     "notices": "node scripts/generate-third-party-notices.js",
-    "screenshots": "node scripts/capture-store-screenshots.js"
+    "screenshots": "node scripts/capture-store-screenshots.js",
+    "test:ui": "node scripts/ui-smoke-test.js",
+    "test:mobile": "node scripts/ui-mobile-audit.js",
+    "build:android": "node scripts/build-android.js",
+    "loadtest": "node scripts/load-test.js",
+    "publish:public": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/export-public.ps1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
