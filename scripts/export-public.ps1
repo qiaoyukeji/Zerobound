@@ -185,6 +185,10 @@ try {
       Write-Host ''
       Write-Host 'DryRun complete; nothing was pushed. Re-run with -Push after reviewing the exclusion list.' -ForegroundColor Yellow
     } else {
+      # Git writes progress (e.g. "To https://...") to stderr. With $ErrorActionPreference='Stop',
+      # Windows PowerShell 5.1 turns that into a terminating NativeCommandError. Rely on
+      # $LASTEXITCODE checks below instead of treating stderr output as failure.
+      $ErrorActionPreference = 'Continue'
       $userName = (& git config user.name 2>$null | Select-Object -First 1)
       $userEmail = (& git config user.email 2>$null | Select-Object -First 1)
       if (-not $userName -or -not $userEmail) {
