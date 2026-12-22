@@ -15,16 +15,11 @@
         title="当前账号仍在使用初始密码，请先设置新密码后再继续使用系统。" />
 
       <el-form :model="form" label-position="top" @submit.prevent="submit">
-        <el-form-item label="当前密码">
-          <el-input
-            v-model="form.oldPassword" type="password" show-password size="large"
-            placeholder="请输入当前密码" autocomplete="current-password" @keyup.enter="submit" />
-        </el-form-item>
         <el-form-item label="新密码">
           <el-input
             v-model="form.newPassword" type="password" show-password size="large"
             placeholder="请输入新密码" autocomplete="new-password" @keyup.enter="submit" />
-          <div class="cp-hint">{{ passwordHint }}；新密码不能与当前密码相同</div>
+          <div class="cp-hint">{{ passwordHint }}；新密码不能与初始密码相同</div>
         </el-form-item>
         <el-form-item label="确认新密码">
           <el-input
@@ -59,7 +54,7 @@ const router = useRouter();
 const siteName = ref('零界零信任WebVPN');
 const passwordHint = ref('密码至少 8 位，且包含 2 类字符（小写/大写/数字/符号）');
 const saving = ref(false);
-const form = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' });
+const form = reactive({ newPassword: '', confirmPassword: '' });
 const nextPath = ref('/portal');
 
 async function load() {
@@ -83,21 +78,18 @@ async function load() {
 }
 
 async function submit() {
-  if (!form.oldPassword || !form.newPassword) {
-    ElMessage.warning('请填写当前密码和新密码');
+  if (!form.newPassword) {
+    ElMessage.warning('请输入新密码');
     return;
   }
   if (form.newPassword !== form.confirmPassword) {
     ElMessage.warning('两次输入的新密码不一致');
     return;
   }
-  if (form.newPassword === form.oldPassword) {
-    ElMessage.warning('新密码不能与当前密码相同');
-    return;
-  }
   saving.value = true;
   try {
-    await api.changePassword({ oldPassword: form.oldPassword, newPassword: form.newPassword });
+    // 强制改密场景已通过初始密码完成身份验证，不再提交当前密码
+    await api.changePassword({ newPassword: form.newPassword });
     clearSessionCache();
     ElMessage.success('初始密码已修改，请使用新密码继续');
     router.replace(nextPath.value);

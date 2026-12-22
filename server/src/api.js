@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
 const express = require('express');
@@ -30,6 +31,23 @@ const { logger } = require('./logger');
 
 function ok(res, data = {}) { sendJson(res, 200, { ok: true, ...data }); }
 function fail(res, status, message) { sendJson(res, status, { ok: false, error: message }); }
+
+// 登录相关匿名接口的按 IP 轻量限流（单进程内存固定窗口，防暴力尝试与枚举）
+const authRateBuckets = new Map();
+function allowAuthRate(key, limit, windowMs = 60000) {
+  const now = Date.now();
+  if (authRateBuckets.size > 5000) {
+    for (const [k, v] of authRateBuckets) if (v.resetAt <= now) authRateBuckets.delete(k);
+  }
+  const bucket = authRateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    authRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= limit) return false;
+  bucket.count += 1;
+  return true;
+}
 function safeInt(v, d = 0) { const n = Number.parseInt(v, 10); return Number.isFinite(n) ? n : d; }
 function safeStr(v, max = 200) { return String(v ?? '').trim().slice(0, max); }
 function fmtTime(ts) {
@@ -94,7 +112,7 @@ router.get('/version', (req, res) => {
     brand: '零界零信任WebVPN',
     product: '零信任 WebVPN 应用门户',
     edition: '企业增强版',
-    buildDate: '2026-12-17',
+    buildDate: '2026-12-22',
   });
 });
 
@@ -115,6 +133,7 @@ router.get('/service-info', (req, res) => {
 let loginHintCache = { key: '', matched: false };
 
 router.get('/login-hint', (req, res) => {
+  if (!allowAuthRate(`hint:${getClientIp(req, config.trustProxy)}`, 60)) return fail(res, 429, '请求过于频繁，请稍后再试');
   const admin = db.prepare(`
     SELECT id, password_hash, must_change_password FROM users
     WHERE username = ? AND is_admin = 1 AND status = 1 LIMIT 1
@@ -135,6 +154,7 @@ router.get('/login-hint', (req, res) => {
 });
 
 router.get('/captcha', (req, res) => {
+  if (!allowAuthRate(`captcha:${getClientIp(req, config.trustProxy)}`, 120)) return fail(res, 429, '请求过于频繁，请稍后再试');
   const cap = issueCaptcha();
   ok(res, { id: cap.id, svg: cap.svg });
 });
@@ -146,6 +166,85 @@ function publicUser(user) {
     mustChangePassword: Boolean(user.must_change_password),
   };
 }
+
+function reqHostNoPort(req) {
+  return String(req.headers.host || '').trim().toLowerCase().replace(/:\d+$/, '');
+}
+
+/** 请求协议（兼容反向代理与测试环境） */
+function reqProto(req) {
+  const fwd = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  return (req.secure || fwd === 'https') ? 'https' : 'http';
+}
+
+/** 当前所有启用的代理应用已绑定的接入域名（去重） */
+function boundHosts() {
+  const rows = db.prepare("SELECT domains FROM apps WHERE enabled = 1 AND app_type = 'proxy' AND domains != ''").all();
+  const list = [];
+  for (const row of rows) {
+    for (const d of String(row.domains || '').split(',')) {
+      const h = d.trim().toLowerCase();
+      if (h && !list.includes(h)) list.push(h);
+    }
+  }
+  return list;
+}
+
+function safeNextPath(raw, fallback) {
+  const s = String(raw || '');
+  if (!s || s.length > 500 || !s.startsWith('/') || s.startsWith('//') || /[\r\n]/.test(s)) return fallback;
+  return s;
+}
+
+function createSsoTicket(sessionToken, remaining, nextPath, origin) {
+  const token = crypto.randomBytes(24).toString('hex');
+  db.prepare('INSERT INTO sso_tickets (token, session_token, remaining, next_path, origin, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(token, sessionToken, JSON.stringify(remaining), nextPath, origin || '', nowSec() + 90);
+  return token;
+}
+
+/**
+ * 登录成功后生成跨域会话扇出地址：浏览器依次访问每个已绑定域名的一次性票据端点，
+ * 在各域名下写入本地会话 Cookie（同一服务端会话），解决不同父域无法共享 Cookie 的问题。
+ * 无其他绑定域名时返回空串。
+ */
+function ssoSyncUrlFor(req, sessionToken, redirectRaw) {
+  const current = reqHostNoPort(req);
+  const all = boundHosts();
+  const hosts = all.filter((h) => h !== current);
+  if (!hosts.length) return '';
+  const fallback = all.includes(current) ? '/' : '/portal';
+  const nextPath = safeNextPath(redirectRaw, fallback);
+  const origin = `${reqProto(req)}://${req.headers.host || current}`;
+  const token = createSsoTicket(sessionToken, hosts.slice(1), nextPath, origin);
+  return `${reqProto(req)}://${hosts[0]}/__zb/sso/continue?t=${token}`;
+}
+
+/** 一次性票据端点：设置当前域名的本地会话后继续下一跳，最终回到登录前的回跳地址 */
+function ssoContinue(req, res) {
+  const token = String(req.query.t || '');
+  const row = token ? db.prepare('SELECT * FROM sso_tickets WHERE token = ?').get(token) : null;
+  if (row) db.prepare('DELETE FROM sso_tickets WHERE token = ?').run(token);
+  if (!row || Number(row.expires_at) < nowSec()) {
+    return res.status(400).type('text').send('登录状态同步链接已失效，请重新登录');
+  }
+  const host = reqHostNoPort(req);
+  if (!boundHosts().includes(host)) return res.status(400).type('text').send('非法的接入域名');
+  const hours = safeInt(getSetting('session_hours'), 8);
+  res.setHeader('Set-Cookie', buildCookie(config.cookieName, row.session_token, {
+    maxAge: hours * 3600, secure: config.secureCookie,
+  }));
+  let remaining = [];
+  try { remaining = JSON.parse(row.remaining || '[]'); } catch { remaining = []; }
+  remaining = Array.isArray(remaining) ? remaining.filter((h) => typeof h === 'string' && h && h !== host) : [];
+  const nextPath = safeNextPath(row.next_path, '/');
+  if (remaining.length) {
+    const t = createSsoTicket(row.session_token, remaining.slice(1), nextPath, row.origin);
+    return res.redirect(302, `${reqProto(req)}://${remaining[0]}/__zb/sso/continue?t=${t}`);
+  }
+  return res.redirect(302, `${row.origin || ''}${nextPath}`);
+}
+router.ssoContinue = ssoContinue;
 
 function setSessionCookie(res, token) {
   const hours = safeInt(getSetting('session_hours'), 8);
@@ -165,6 +264,7 @@ async function handleLogin(req, res) {
   const { username, password, captchaId, captchaText, deviceId } = req.body || {};
   const name = safeStr(username, 64);
   const ip = getClientIp(req, config.trustProxy);
+  if (!allowAuthRate(`login:${ip}`, 60)) return fail(res, 429, '登录尝试过于频繁，请稍后再试');
   const ua = String(req.headers['user-agent'] || '').slice(0, 500);
   const device = safeStr(deviceId, 200);
 
@@ -236,7 +336,7 @@ async function handleLogin(req, res) {
 
   const token = completeLogin(user, ip, ua, device);
   setSessionCookie(res, token);
-  ok(res, { user: publicUser(user) });
+  ok(res, { user: publicUser(user), ssoSyncUrl: ssoSyncUrlFor(req, token, req.body?.redirect) });
 }
 
 /**
@@ -286,7 +386,7 @@ router.post('/login/mfa/email/verify', (req, res) => {
   if (wantTrust) trustDevice(user.id, pending.device_id, pending.ip, pending.ua);
   const token = completeLogin(user, pending.ip, pending.ua, pending.device_id);
   setSessionCookie(res, token);
-  ok(res, { user: publicUser(user), mfaMethod: 'email' });
+  ok(res, { user: publicUser(user), mfaMethod: 'email', ssoSyncUrl: ssoSyncUrlFor(req, token, req.body?.redirect) });
 });
 
 /** MFA 二次验证：校验 TOTP 或恢复码，通过后建立正式会话 */
@@ -313,7 +413,7 @@ router.post('/login/mfa', (req, res) => {
   if (wantTrust) trustDevice(user.id, pending.device_id, pending.ip, pending.ua);
   const token = completeLogin(user, pending.ip, pending.ua, pending.device_id);
   setSessionCookie(res, token);
-  ok(res, { user: publicUser(user), mfaMethod: result.method });
+  ok(res, { user: publicUser(user), mfaMethod: result.method, ssoSyncUrl: ssoSyncUrlFor(req, token, req.body?.redirect) });
 });
 
 router.post('/logout', (req, res) => {
@@ -380,7 +480,13 @@ router.get('/my/apps', (req, res) => {
   const catRows = db.prepare('SELECT id, name FROM app_categories').all();
   const catMap = new Map(catRows.map((c) => [c.id, c.name]));
   ok(res, {
-    apps: apps.map((a) => ({ ...a, categoryId: a.category_id || 0, categoryName: catMap.get(a.category_id || 0) || '其他应用' })),
+    apps: apps.map((a) => ({
+      ...a,
+      appType: a.app_type || 'proxy',
+      publicUrl: a.public_url || '',
+      categoryId: a.category_id || 0,
+      categoryName: catMap.get(a.category_id || 0) || '其他应用',
+    })),
     categories: catRows.map((c) => ({ id: c.id, name: c.name, description: c.description, sortOrder: c.sort_order }))
       .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id),
   });
@@ -398,9 +504,18 @@ router.get('/my/login-logs', (req, res) => {
 
 router.post('/my/password', (req, res) => {
   const { oldPassword, newPassword } = req.body || {};
-  const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
-  if (!row || !verifyPassword(oldPassword, row.password_hash)) return fail(res, 400, '原密码不正确');
-  if (String(newPassword ?? '') === String(oldPassword ?? '')) return fail(res, 400, '新密码不能与原密码相同');
+  const row = db.prepare('SELECT password_hash, must_change_password FROM users WHERE id = ?').get(req.user.id);
+  if (!row) return fail(res, 400, '账号不存在');
+  const mustChange = Number(row.must_change_password) === 1;
+  if (mustChange) {
+    // 首次登录 / 管理员重置后的强制改密：当前会话已由初始密码验证通过，不再要求重复输入当前密码
+    if (!String(newPassword ?? '')) return fail(res, 400, '请输入新密码');
+    if (verifyPassword(String(newPassword), row.password_hash)) return fail(res, 400, '新密码不能与原密码相同');
+  } else {
+    // 主动修改密码：必须校验当前密码
+    if (!verifyPassword(oldPassword, row.password_hash)) return fail(res, 400, '原密码不正确');
+    if (String(newPassword ?? '') === String(oldPassword ?? '')) return fail(res, 400, '新密码不能与原密码相同');
+  }
   const issue = validatePassword(newPassword, req.user.username);
   if (issue) return fail(res, 400, issue);
   db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hashPassword(newPassword), req.user.id);
@@ -945,21 +1060,148 @@ function parseHeaderRules(raw) {
   }
 }
 
+/** 校验公网应用直达地址：仅允许 http/https，不接受内嵌账号密码或控制字符 */
+function normalizePublicUrl(raw) {
+  const s = safeStr(raw, 1000);
+  if (!s || /[\r\n\0]/.test(s)) return '';
+  try {
+    const u = new URL(s);
+    if (!['http:', 'https:'].includes(u.protocol)) return '';
+    if (u.username || u.password) return '';
+    return s;
+  } catch {
+    return '';
+  }
+}
+
+const BYPASS_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD'];
+const DOMAIN_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
+
+/** 解析接入域名列表（数组或逗号/换行/空白分隔字符串），返回规范化结果 */
+function normalizeDomainList(raw) {
+  let items = [];
+  if (Array.isArray(raw)) items = raw;
+  else items = String(raw ?? '').split(/[\s,;，；]+/);
+  const list = [];
+  for (const it of items) {
+    let d = String(it ?? '').trim().toLowerCase();
+    if (!d) continue;
+    if (/^https?:\/\//.test(d)) return { list: [], error: '接入域名只填域名本身，不要带 http:// 或 https:// 前缀' };
+    if (/[/?#:\s]/.test(d)) return { list: [], error: '接入域名只填域名本身，不要带端口、路径或查询参数' };
+    d = d.replace(/\.$/, '');
+    if (d.length > 253 || !DOMAIN_RE.test(d)) return { list: [], error: `接入域名「${it}」不是合法域名` };
+    if (!list.includes(d)) list.push(d);
+  }
+  if (list.length > 20) return { list: [], error: '单个应用最多绑定 20 个接入域名' };
+  return { list, error: '', text: list.join(',') };
+}
+
+/** 解析已存储的匿名回调路径 JSON（容错返回数组） */
+function parseStoredBypassPaths(raw) {
+  try {
+    const arr = JSON.parse(String(raw || '[]'));
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 校验匿名回调路径白名单：精确路径或以 /* 结尾的前缀，按方法匹配 */
+function normalizeBypassPaths(raw) {
+  let arr = raw;
+  if (typeof raw === 'string') {
+    if (!raw.trim()) arr = [];
+    else {
+      try { arr = JSON.parse(raw); } catch { return { list: [], error: '匿名回调路径配置格式不合法', json: '[]' }; }
+    }
+  }
+  if (arr === undefined || arr === null) arr = [];
+  if (!Array.isArray(arr)) return { list: [], error: '匿名回调路径配置格式不合法', json: '[]' };
+  if (arr.length > 30) return { list: [], error: '匿名回调路径最多配置 30 条', json: '[]' };
+  const list = [];
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') return { list: [], error: '匿名回调路径条目格式不合法', json: '[]' };
+    const p = safeStr(item.path, 300);
+    if (!p) return { list: [], error: '匿名回调路径不能为空', json: '[]' };
+    if (!p.startsWith('/')) return { list: [], error: `匿名回调路径「${p}」必须以 / 开头`, json: '[]' };
+    if (p === '/' || p === '/*') return { list: [], error: '不允许把整站根路径设为匿名回调路径', json: '[]' };
+    if (/[\s?#\\]|\.\./.test(p)) return { list: [], error: `匿名回调路径「${p}」不能包含查询串、空格、反斜杠或 ..`, json: '[]' };
+    if (p.includes('*') && !/\/\*$/.test(p)) return { list: [], error: `匿名回调路径「${p}」仅支持精确路径或以 /* 结尾的前缀`, json: '[]' };
+    const base = p.endsWith('/*') ? p.slice(0, -2) : p;
+    if (!base || base === '/') return { list: [], error: '匿名回调路径范围过大', json: '[]' };
+    const rawMethods = Array.isArray(item.methods) ? item.methods : ['GET', 'POST'];
+    const methods = [...new Set(rawMethods.map((m) => String(m || '').toUpperCase()).filter((m) => BYPASS_METHODS.includes(m)))];
+    if (!methods.length) return { list: [], error: `匿名回调路径「${p}」至少选择一种请求方法`, json: '[]' };
+    const ipWhitelist = safeStr(item.ipWhitelist, 500);
+    const note = safeStr(item.note, 100);
+    list.push({
+      path: p.endsWith('/*') ? `${base}/*` : base,
+      methods,
+      ipWhitelist,
+      note,
+    });
+  }
+  return { list, error: '', json: JSON.stringify(list) };
+}
+
 function normalizeApp(body, existing = {}) {
+  const pick = (key, oldKey, max = 200) =>
+    body[key] === undefined ? String(existing[oldKey] || '') : safeStr(body[key], max);
+  const appType = body.appType === undefined ? String(existing.app_type || 'proxy') : String(body.appType);
+  if (!['proxy', 'public'].includes(appType)) return { error: '应用类型不合法' };
+
+  if (appType === 'public') {
+    const rawPublic = body.publicUrl === undefined ? String(existing.public_url || '') : body.publicUrl;
+    const publicUrl = normalizePublicUrl(rawPublic);
+    if (!publicUrl) return null;
+    return {
+      appType: 'public',
+      publicUrl,
+      name: pick('name', 'name', 64) || '未命名应用',
+      icon: pick('icon', 'icon', 200),
+      description: pick('description', 'description', 500),
+      categoryId: body.categoryId === undefined ? safeInt(existing.category_id, 0) : Math.max(safeInt(body.categoryId, 0), 0),
+      targetUrl: '',
+      pathPrefix: '',
+      warning: '',
+      timeoutMs: 30000,
+      passCookie: 1,
+      skipTlsVerify: 0,
+      enabled: body.enabled === undefined ? (existing.enabled ?? 1) : (body.enabled ? 1 : 0),
+      // 公网应用不经过网关代理，代理增强相关能力一律关闭
+      watermarkEnabled: 0,
+      maskSensitive: 0,
+      ssoEnabled: 0,
+      ssoUserField: '',
+      ssoPassField: '',
+      ssoUsername: '',
+      ssoPasswordEnc: '',
+      ssoAutoSubmit: 0,
+      headerRulesJson: '[]',
+      upstreamProxy: '',
+      domains: '',
+      bypassPathsJson: '[]',
+      error: '',
+    };
+  }
+
   const rawTarget = safeStr(body.targetUrl ?? existing.target_url, 500);
   const rawPrefix = body.pathPrefix === undefined
     ? String(existing.path_prefix || '') : safeStr(body.pathPrefix, 200);
   const normalized = normalizeBackend(rawTarget, rawPrefix);
   if (!normalized) return null;
-  const pick = (key, oldKey, max = 200) =>
-    body[key] === undefined ? String(existing[oldKey] || '') : safeStr(body[key], max);
   const headerResult = normalizeHeaderRules(body.headerRules, existing.headers_json);
   const proxyRaw = body.upstreamProxy === undefined
     ? String(existing.upstream_proxy || '') : safeStr(body.upstreamProxy, 300);
   const upstreamProxy = proxyRaw ? normalizeProxyUrl(proxyRaw) : '';
+  const domainResult = normalizeDomainList(body.domains === undefined ? String(existing.domains || '') : body.domains);
+  const bypassResult = normalizeBypassPaths(body.bypassPaths === undefined ? String(existing.bypass_paths || '[]') : body.bypassPaths);
   const error = headerResult.error
-    || (proxyRaw && !upstreamProxy ? '内层代理地址必须是合法的 HTTP/HTTPS URL' : '');
+    || (proxyRaw && !upstreamProxy ? '内层代理地址必须是合法的 HTTP/HTTPS URL' : '')
+    || domainResult.error || bypassResult.error;
   return {
+    appType: 'proxy',
+    publicUrl: '',
     name: pick('name', 'name', 64) || '未命名应用',
     icon: pick('icon', 'icon', 200),
     description: pick('description', 'description', 500),
@@ -985,66 +1227,109 @@ function normalizeApp(body, existing = {}) {
     // 代理增强：Header 规则与内层代理
     headerRulesJson: headerResult.error ? '' : JSON.stringify(headerResult.rules),
     upstreamProxy,
+    // 域名模式与匿名回调路径（仅代理应用有效）
+    domains: domainResult.error ? '' : domainResult.text,
+    bypassPathsJson: bypassResult.error ? '[]' : bypassResult.json,
     error,
   };
 }
 
 router.get('/admin/apps', (req, res) => {
+  const type = String(req.query.type || '').trim();
+  const filter = type === 'public' || type === 'proxy';
   const rows = db.prepare(`
     SELECT a.*,
       (SELECT COUNT(*) FROM role_apps ra WHERE ra.app_id = a.id) AS role_count,
       (SELECT COUNT(*) FROM user_apps ua WHERE ua.app_id = a.id) AS direct_user_count,
       (SELECT COUNT(*) FROM user_group_apps ga WHERE ga.app_id = a.id) AS group_count
-    FROM apps a ORDER BY a.id
-  `).all();
+    FROM apps a ${filter ? 'WHERE a.app_type = ?' : ''} ORDER BY a.id
+  `).all(...(filter ? [type] : []));
   // 不向前端下发加密后的密码串，仅告知是否已配置
   const apps = rows.map((r) => {
     const { sso_password_enc, ...rest } = r;
     return {
       ...rest,
+      appType: rest.app_type || 'proxy',
+      publicUrl: rest.public_url || '',
       ssoPasswordSet: Boolean(sso_password_enc),
       headerRules: parseHeaderRules(rest.headers_json),
       upstreamProxy: String(rest.upstream_proxy || ''),
+      domains: String(rest.domains || ''),
+      bypassPaths: parseStoredBypassPaths(rest.bypass_paths),
     };
   });
   ok(res, { apps });
 });
 
+/** 校验接入域名是否已被其他应用占用（同一域名只能绑定一个应用） */
+function domainConflictMessage(domainsText, excludeId = 0) {
+  const wanted = String(domainsText || '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!wanted.length) return '';
+  const rows = db.prepare("SELECT id, name, domains FROM apps WHERE id != ? AND domains != ''").all(excludeId);
+  for (const row of rows) {
+    const bound = String(row.domains || '').split(',').map((s) => s.trim());
+    const hit = wanted.find((d) => bound.includes(d));
+    if (hit) return `接入域名「${hit}」已被应用「${row.name}」(#${row.id}) 绑定，请先解绑后再试`;
+  }
+  return '';
+}
+
 router.post('/admin/apps', (req, res) => {
   const a = normalizeApp(req.body || {});
-  if (!a) return fail(res, 400, '后端地址必须是合法的 HTTP/HTTPS URL');
+  if (!a) {
+    const isPublic = String(req.body?.appType || '') === 'public';
+    return fail(res, 400, isPublic ? '公网地址必须是合法的 HTTP/HTTPS 地址（不含账号密码）' : '后端地址必须是合法的 HTTP/HTTPS URL');
+  }
   if (a.error) return fail(res, 400, a.error);
+  const conflict = domainConflictMessage(a.domains, 0);
+  if (conflict) return fail(res, 400, conflict);
   const now = nowSec();
   const info = db.prepare(`
-    INSERT INTO apps (name, icon, description, category_id, target_url, path_prefix, timeout_ms,
+    INSERT INTO apps (name, icon, description, category_id, app_type, public_url, target_url, path_prefix, timeout_ms,
       pass_cookie, skip_tls_verify, enabled, watermark_enabled, mask_sensitive,
       sso_enabled, sso_user_field, sso_pass_field, sso_username, sso_password_enc, sso_auto_submit,
-      headers_json, upstream_proxy, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(a.name, a.icon, a.description, a.categoryId, a.targetUrl, a.pathPrefix, a.timeoutMs,
+      headers_json, upstream_proxy, domains, bypass_paths, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(a.name, a.icon, a.description, a.categoryId, a.appType, a.publicUrl, a.targetUrl, a.pathPrefix, a.timeoutMs,
     a.passCookie, a.skipTlsVerify, a.enabled, a.watermarkEnabled, a.maskSensitive,
     a.ssoEnabled, a.ssoUserField, a.ssoPassField, a.ssoUsername, a.ssoPasswordEnc, a.ssoAutoSubmit,
-    a.headerRulesJson, a.upstreamProxy, now, now);
-  ok(res, { id: Number(info.lastInsertRowid), warning: a.warning, targetUrl: a.targetUrl, pathPrefix: a.pathPrefix });
+    a.headerRulesJson, a.upstreamProxy, a.domains, a.bypassPathsJson, now, now);
+  ok(res, {
+    id: Number(info.lastInsertRowid), appType: a.appType,
+    warning: a.warning, targetUrl: a.targetUrl, pathPrefix: a.pathPrefix, publicUrl: a.publicUrl,
+    domains: a.domains, bypassPaths: parseStoredBypassPaths(a.bypassPathsJson),
+  });
 });
 
 router.put('/admin/apps/:id', (req, res) => {
   const id = safeInt(req.params.id);
   const existing = db.prepare('SELECT * FROM apps WHERE id = ?').get(id);
   if (!existing) return fail(res, 404, '应用不存在');
+  if (req.body?.appType !== undefined && String(req.body.appType) !== String(existing.app_type || 'proxy')) {
+    return fail(res, 400, '不支持切换应用类型，请新建对应类型的应用');
+  }
   const a = normalizeApp(req.body || {}, existing);
-  if (!a) return fail(res, 400, '后端地址必须是合法的 HTTP/HTTPS URL');
+  if (!a) {
+    const isPublic = String(existing.app_type || 'proxy') === 'public';
+    return fail(res, 400, isPublic ? '公网地址必须是合法的 HTTP/HTTPS 地址（不含账号密码）' : '后端地址必须是合法的 HTTP/HTTPS URL');
+  }
   if (a.error) return fail(res, 400, a.error);
+  const conflict = domainConflictMessage(a.domains, id);
+  if (conflict) return fail(res, 400, conflict);
   db.prepare(`
-    UPDATE apps SET name=?, icon=?, description=?, category_id=?, target_url=?, path_prefix=?, timeout_ms=?,
+    UPDATE apps SET name=?, icon=?, description=?, category_id=?, app_type=?, public_url=?, target_url=?, path_prefix=?, timeout_ms=?,
       pass_cookie=?, skip_tls_verify=?, enabled=?, watermark_enabled=?, mask_sensitive=?,
       sso_enabled=?, sso_user_field=?, sso_pass_field=?, sso_username=?, sso_password_enc=?,
-      sso_auto_submit=?, headers_json=?, upstream_proxy=?, updated_at=? WHERE id=?
-  `).run(a.name, a.icon, a.description, a.categoryId, a.targetUrl, a.pathPrefix, a.timeoutMs,
+      sso_auto_submit=?, headers_json=?, upstream_proxy=?, domains=?, bypass_paths=?, updated_at=? WHERE id=?
+  `).run(a.name, a.icon, a.description, a.categoryId, a.appType, a.publicUrl, a.targetUrl, a.pathPrefix, a.timeoutMs,
     a.passCookie, a.skipTlsVerify, a.enabled, a.watermarkEnabled, a.maskSensitive,
     a.ssoEnabled, a.ssoUserField, a.ssoPassField, a.ssoUsername, a.ssoPasswordEnc,
-    a.ssoAutoSubmit, a.headerRulesJson, a.upstreamProxy, nowSec(), id);
-  ok(res, { warning: a.warning, targetUrl: a.targetUrl, pathPrefix: a.pathPrefix });
+    a.ssoAutoSubmit, a.headerRulesJson, a.upstreamProxy, a.domains, a.bypassPathsJson, nowSec(), id);
+  ok(res, {
+    appType: a.appType, warning: a.warning, targetUrl: a.targetUrl,
+    pathPrefix: a.pathPrefix, publicUrl: a.publicUrl,
+    domains: a.domains, bypassPaths: parseStoredBypassPaths(a.bypassPathsJson),
+  });
 });
 
 router.delete('/admin/apps/:id', (req, res) => {
@@ -1412,16 +1697,19 @@ router.put('/admin/users/:id/apps', (req, res) => {
 router.post('/admin/apps/:id/check', async (req, res) => {
   const app = db.prepare('SELECT * FROM apps WHERE id = ?').get(safeInt(req.params.id));
   if (!app) return fail(res, 404, '应用不存在');
+  const isPublic = (app.app_type || 'proxy') === 'public';
   let target;
   try {
-    target = new URL(app.target_url);
+    target = new URL(isPublic ? app.public_url : app.target_url);
   } catch {
-    return fail(res, 400, '后端地址配置不合法');
+    return fail(res, 400, isPublic ? '公网地址配置不合法' : '后端地址配置不合法');
   }
   const transport = target.protocol === 'https:' ? https : http;
-  // 规范化后 target_url 只含 origin，真实基础路径在 path_prefix；拼接后检测才有意义
+  // 内网应用：target_url 只含 origin，真实基础路径在 path_prefix；公网应用：地址本身即用户打开的完整 URL
   const basePath = String(app.path_prefix || '').replace(/\/+$/, '') || '';
-  const checkPath = (basePath || '/') || '/';
+  const checkPath = isPublic
+    ? `${target.pathname || '/'}${target.search || ''}`
+    : ((basePath || '/') || '/');
   const result = await new Promise((resolve) => {
     const req2 = transport.request({
       hostname: target.hostname,
@@ -1429,7 +1717,7 @@ router.post('/admin/apps/:id/check', async (req, res) => {
       path: checkPath,
       method: 'GET',
       timeout: 5000,
-      rejectUnauthorized: !app.skip_tls_verify,
+      rejectUnauthorized: isPublic ? true : !app.skip_tls_verify,
     }, (upstream) => {
       const status = upstream.statusCode || 0;
       upstream.resume();

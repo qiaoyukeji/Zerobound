@@ -154,7 +154,8 @@ const stmtHasAppPermission = db.prepare(`
 `);
 const stmtGetUserApps = db.prepare(`
   ${GROUP_TREE_CTE}
-  SELECT DISTINCT a.id, a.name, a.icon, a.description, a.enabled, a.created_at, a.category_id
+  SELECT DISTINCT a.id, a.name, a.icon, a.description, a.enabled, a.created_at, a.category_id,
+    a.app_type, a.public_url
   FROM apps a
   WHERE a.enabled = 1 AND a.id IN (
     SELECT ra.app_id FROM role_apps ra

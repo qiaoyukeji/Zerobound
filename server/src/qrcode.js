@@ -87,49 +87,56 @@ class QrCode {
   }
   setupFunctionModules() {
     const n = this.size;
+    // 定位（时序）图案：第 6 行与第 6 列的黑白交替模块（偶数坐标为深色）
     for (let i = 0; i < n; i++) {
-      this.setFunctionModule(6, i, i % 7 === 0);
-      this.setFunctionModule(i, 6, i % 7 === 0);
+      this.setFunctionModule(6, i, i % 2 === 0);
+      this.setFunctionModule(i, 6, i % 2 === 0);
     }
-    for (let i = 0; i < 9; i++) {
-      for (let j = 0; j < 9; j++) {
-        this.setFunctionModule(i, j, (i >= 0 && i <= 6 && j >= 0 && j <= 6 && (i === 0 || i === 6 || j === 0 || j === 6)) ||
-          (i >= 2 && i <= 4 && j >= 2 && j <= 4));
-      }
-    }
-    for (let i = 0; i < 9; i++) {
-      for (let j = n - 8; j < n; j++) {
-        this.setFunctionModule(i, j, (i === 0 || i === 6 || j === n - 8 || j === n - 1) || (i >= 2 && i <= 4 && j >= n - 6 && j <= n - 4));
-      }
-    }
-    for (let j = 0; j < 9; j++) {
-      for (let i = n - 8; i < n; i++) {
-        this.setFunctionModule(i, j, (i === n - 8 || i === n - 1 || j === 0 || j === 6) || (i >= n - 6 && i <= n - 4 && j >= 2 && j <= 4));
-      }
-    }
+    // 三个 7×7 寻像图形（四角中除右下角外的三处），外圈含 1 模块宽白边
+    this.drawFinderPattern(3, 3);
+    this.drawFinderPattern(n - 4, 3);
+    this.drawFinderPattern(3, n - 4);
+    // 5×5 校正图形：按版本坐标两两组合，跳过三个寻像图形所在角
     if (this.version >= 2) {
-      const numAlign = Math.floor(this.version / 7) + 2;
-      const step = this.version === 32 ? 26 : Math.ceil((this.version * 4 + numAlign * 2 + 1) / (numAlign * 2 - 2)) * 2;
-      const pos = Array.from({ length: numAlign }, (_, i) => n - 7 - i * step).reverse();
-      let i = 0;
-      for (const y of pos) {
-        let j = 0;
-        for (const x of pos) {
-          if ((i === 0 && j === 0) || (i === 0 && j === numAlign - 1) || (i === numAlign - 1 && j === 0)) { j++; continue; }
-          for (let dy = -2; dy <= 2; dy++) {
-            for (let dx = -2; dx <= 2; dx++) {
-              this.setFunctionModule(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
-            }
-          }
-          j++;
+      const pos = this.getAlignmentPatternPositions();
+      const num = pos.length;
+      for (let i = 0; i < num; i++) {
+        for (let j = 0; j < num; j++) {
+          if ((i === 0 && j === 0) || (i === 0 && j === num - 1) || (i === num - 1 && j === 0)) continue;
+          this.drawAlignmentPattern(pos[i], pos[j]);
         }
-        i++;
       }
     }
-    for (let i = 0; i < n - 16; i++) {
-      if ((i >> 3) % 2 === 0) { this.setFunctionModule(8 + i, 6, true); this.setFunctionModule(6, 8 + i, true); }
+  }
+  /** 校正图形中心坐标（与 QR 规范 / Nayuki qrcodegen 一致） */
+  getAlignmentPatternPositions() {
+    const ver = this.version;
+    if (ver === 1) return [];
+    const numAlign = Math.floor(ver / 7) + 2;
+    const step = ver === 32 ? 26 : Math.floor((ver * 4 + numAlign * 2 + 1) / (numAlign * 2 - 2)) * 2;
+    const result = [];
+    for (let pos = ver * 4 + 10; result.length < numAlign - 1; pos -= step) result.unshift(pos);
+    result.unshift(6);
+    return result;
+  }
+  drawFinderPattern(x, y) {
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const dist = Math.max(Math.abs(dx), Math.abs(dy));
+        const xx = x + dx;
+        const yy = y + dy;
+        if (xx >= 0 && xx < this.size && yy >= 0 && yy < this.size) {
+          this.setFunctionModule(xx, yy, dist !== 2 && dist !== 4);
+        }
+      }
     }
-    this.setFunctionModule(n - 8, 8, true);
+  }
+  drawAlignmentPattern(x, y) {
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        this.setFunctionModule(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    }
   }
   drawCodewords(data) {
     let i = 0;
@@ -146,6 +153,36 @@ class QrCode {
           }
         }
       }
+    }
+  }
+  drawFormatBits(mask) {
+    const n = this.size;
+    // 纠错级别：L=1、M=0、Q=3、H=2；格式信息 = BCH(15,5) + 掩码 0x5412
+    const data = (this.ecl === 'L' ? 1 : this.ecl === 'M' ? 0 : this.ecl === 'Q' ? 3 : 2) << 3 | mask;
+    let rem = data;
+    for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    const bits = ((data << 10) | rem) ^ 0x5412;
+    for (let i = 0; i <= 5; i++) this.setFunctionModule(8, i, getBit(bits, i));
+    this.setFunctionModule(8, 7, getBit(bits, 6));
+    this.setFunctionModule(8, 8, getBit(bits, 7));
+    this.setFunctionModule(7, 8, getBit(bits, 8));
+    for (let i = 9; i < 15; i++) this.setFunctionModule(14 - i, 8, getBit(bits, i));
+    for (let i = 0; i < 8; i++) this.setFunctionModule(n - 1 - i, 8, getBit(bits, i));
+    for (let i = 8; i < 15; i++) this.setFunctionModule(8, n - 15 + i, getBit(bits, i));
+    this.setFunctionModule(8, n - 8, true);
+  }
+  drawVersion() {
+    if (this.version < 7) return;
+    const n = this.size;
+    let rem = this.version;
+    for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+    const bits = this.version << 12 | rem;
+    for (let i = 0; i < 18; i++) {
+      const bit = getBit(bits, i);
+      const a = n - 11 + i % 3;
+      const b = Math.floor(i / 3);
+      this.setFunctionModule(a, b, bit);
+      this.setFunctionModule(b, a, bit);
     }
   }
   applyMask(mask) {
@@ -166,31 +203,6 @@ class QrCode {
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         if (!this.isFunction[y][x] && invert(x, y)) this.modules[y][x] = !this.modules[y][x];
-      }
-    }
-    // 格式信息
-    const data = this.ecl === 'L' ? 1 : this.ecl === 'M' ? 0 : this.ecl === 'Q' ? 3 : 2;
-    let rem = data;
-    for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
-    const bits = ((data << 10) | rem) ^ 0x5412;
-    for (let i = 0; i <= 5; i++) this.setFunctionModule(8, i, getBit(bits, i));
-    this.setFunctionModule(8, 7, getBit(bits, 6));
-    this.setFunctionModule(8, 8, getBit(bits, 7));
-    this.setFunctionModule(7, 8, getBit(bits, 8));
-    for (let i = 9; i < 15; i++) this.setFunctionModule(14 - i, 8, getBit(bits, i));
-    for (let i = 0; i < 8; i++) this.setFunctionModule(n - 1 - i, 8, getBit(bits, i));
-    for (let i = 8; i < 15; i++) this.setFunctionModule(8, n - 15 + i, getBit(bits, i));
-    this.setFunctionModule(8, n - 8, true);
-    if (this.version >= 7) {
-      let vrem = this.version;
-      for (let i = 0; i < 12; i++) vrem = (vrem << 1) ^ ((vrem >>> 11) * 0x1f25);
-      const vbits = this.version << 12 | vrem;
-      for (let i = 0; i < 18; i++) {
-        const bit = getBit(vbits, i);
-        const a = n - 11 + i % 3;
-        const b = Math.floor(i / 3);
-        this.setFunctionModule(a, b, bit);
-        this.setFunctionModule(b, a, bit);
       }
     }
   }
@@ -249,11 +261,14 @@ function encode(text, ecl = 'M') {
     blocks.push({ dat, ecc: reedSolomonComputeDivisor(blockEccLen), short: i < numShortBlocks });
   }
   for (const b of blocks) b.ecc = reedSolomonComputeRemainder(b.dat, b.ecc);
+  // 数据块与纠错块按列交错：短块在尾部少 1 字节，必须遍历全部块的实际长度
   const result = [];
-  for (let i = 0; i < blocks[0].dat.length; i++) {
-    for (const b of blocks) result.push(b.dat[i]);
+  const maxDataLen = Math.max(...blocks.map((b) => b.dat.length));
+  for (let i = 0; i < maxDataLen; i++) {
+    for (const b of blocks) if (i < b.dat.length) result.push(b.dat[i]);
   }
-  for (let i = 0; blocks[0].ecc.length && i < blocks[0].ecc.length; i++) {
+  const eccLen = blocks[0].ecc.length;
+  for (let i = 0; i < eccLen; i++) {
     for (const b of blocks) result.push(b.ecc[i]);
   }
 
@@ -262,8 +277,12 @@ function encode(text, ecl = 'M') {
   for (let mask = 0; mask < 8; mask++) {
     const qr = new QrCode(version, ecl);
     qr.setupFunctionModules();
+    // 格式信息与版本信息占用功能模块区域，必须在布置数据码字前标记并填充
+    qr.drawFormatBits(0);
+    qr.drawVersion();
     qr.drawCodewords(result);
     qr.applyMask(mask);
+    qr.drawFormatBits(mask);
     const score = penaltyScore(qr);
     if (score < bestScore) { bestScore = score; best = qr; }
   }

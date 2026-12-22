@@ -88,7 +88,8 @@ export const api = {
     updateRole: (id, data) => http.put(`/admin/roles/${id}`, data),
     deleteRole: (id) => http.delete(`/admin/roles/${id}`),
     setRoleApps: (id, appIds) => http.put(`/admin/roles/${id}/apps`, { appIds }),
-    apps: () => http.get('/admin/apps'),
+    // type 可选：proxy（内网应用）/ public（公网应用），不传返回全部
+    apps: (type) => http.get('/admin/apps', { params: type ? { type } : {} }),
     createApp: (data) => http.post('/admin/apps', data),
     updateApp: (id, data) => http.put(`/admin/apps/${id}`, data),
     deleteApp: (id) => http.delete(`/admin/apps/${id}`),

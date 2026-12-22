@@ -24,8 +24,10 @@
 
 | 文档 | 用途 |
 |---|---|
+| [`docs/USER-MANUAL.md`](docs/USER-MANUAL.md) | **软件操作使用手册**：日常使用、操作流程、与第三方软件配合、典型场景示例与常见问题（面向普通用户与管理员） |
 | [`docs/SPEC.md`](docs/SPEC.md) | **需求规格说明书**：目标、方案决策、功能验收标准、非功能要求、边界风险与追踪矩阵 |
 | [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) | **并发性能压测报告**：测试方法、实测 RPS / 延迟 / 资源占用、容量建议与优化措施 |
+| [`docs/testing/TEST-REPORT-2026-12-22.md`](docs/testing/TEST-REPORT-2026-12-22.md) | **2026-12-22 测试报告**：全量功能（201 条）、安全性审计（66 条）与压力测试结果、缺陷与建议 |
 | [`docs/DEPLOY.md`](docs/DEPLOY.md) | 服务端部署、HTTPS 配置、桌面客户端打包与升级 |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 技术栈选型、模块划分与关键实现原理 |
 | [`docs/PROXY-SUPPORT.md`](docs/PROXY-SUPPORT.md) | 代理能力矩阵、受限场景与增强方向 |
@@ -36,6 +38,7 @@
 | [`docs/PRIVACY.md`](docs/PRIVACY.md) | 隐私政策（Microsoft Store 隐私政策 URL 使用此页） |
 | [`docs/FEASIBILITY-CLIENT-SERVER.md`](docs/FEASIBILITY-CLIENT-SERVER.md) | 通用客户端与双模式单包可行性分析（Android 客户端已按路线 A 于 v2.6.0 实现，Windows 双模式仍暂不实施） |
 | [`docs/ANDROID.md`](docs/ANDROID.md) | **Android 客户端**：构建、安装、填写服务端地址与真机验证清单 |
+| [`docs/SSO-INTEGRATION-ASSESSMENT.md`](docs/SSO-INTEGRATION-ASSESSMENT.md) | **第三方单点登录（SSO）接入评估**：现状缺口、OIDC / SAML / LDAP 方案对比、改动范围与工作量（评估结论，当前未实施；已列入后续计划、近期不实施） |
 | [`store/SUBMISSION.md`](store/SUBMISSION.md) | 微软商店提交材料：列表文案、认证说明、截图、许可与提交清单 |
 | [`tests/proxy-rewrite-page/`](tests/proxy-rewrite-page/) | 代理改写自检页（HTML/CSS/JS 多文件测试页，离线可运行） |
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更记录（Keep a Changelog 格式） |
@@ -59,7 +62,8 @@
 | 身份认证 | 账号密码 + 图形验证码、失败锁定、TOTP 双因素认证（MFA）、恢复码、可信设备，可选邮箱验证码二次验证；默认管理员凭据提示与首次登录强制改密 |
 | 授权模型 | RBAC（用户/角色/应用）+ Direct Grant（按账号直接分配应用）+ 账号分组（单位 / 部门 / 科室多层嵌套，下级成员自动继承上级分组授权），三种授权方式 UNION 自动合并 |
 | 门户与后台体验 | 通知公告逐条发布 / 编辑 / 删除 / 置顶，门户置顶优先；后台「系统设置 → 门户文案」可自定义门户左上角名称、主标题 / 副标题、公告区 / 应用区标题与页脚说明（留空回退默认）；管理后台左侧导航按功能分组拉开间距；页面标题、按钮与侧栏菜单提供「?」解释提示；登录页、门户、个人中心与后台统一底部信息栏（版权、Apache-2.0 许可、隐私政策、版本与构建日期）并实时展示当前页面 URL，支持复制与在系统浏览器打开；品牌英文名 `ZeroBound` 与标语「以零信任重建访问边界」全站展示 |
-| 应用接入 | 反向代理任意内网 Web 应用，路径前缀重写、HTML/Location/Set-Cookie 改写、WebSocket、自定义 Header 规则、内层 HTTP 代理、连通性检测 |
+| 应用接入 | 反向代理任意内网 Web 应用，路径前缀重写、HTML/Location/Set-Cookie 改写、WebSocket、自定义 Header 规则、内层 HTTP 代理、连通性检测；**域名模式**可按 Host 接入原域名（保留 Host/路径/响应头，应用零改造，登录后跨域会话扇出）；**匿名回调路径**支持企业微信/钉钉/支付等第三方回调免登录直达（限流+审计）；**公网应用**可登记后在门户统一展示与授权，点击直接跳转（不经过网关代理） |
+| 第三方单点登录 | 当前支持代理层 **SSO 表单代填**（面向不支持标准协议的老系统）；标准 OIDC / SAML 2.0 / LDAP 对接**尚未实现**，方案与工作量见 [`docs/SSO-INTEGRATION-ASSESSMENT.md`](docs/SSO-INTEGRATION-ASSESSMENT.md)（**已列入后续计划，近期不实施**） |
 | 安全增强 | 基于 IP/CIDR 与时段、URL 的访问策略引擎；网页水印；敏感数据脱敏；SSO 表单代填 |
 | 审计与告警 | 登录日志、应用访问日志、运行日志（分级 + 文件）、CSV 导出；登录失败/高频访问等告警，支持 Webhook（企业微信）与邮件通知 |
 | 传输安全 | 可选 HTTPS（环境变量或后台粘贴证书）、强制 HTTPS 跳转、安全 Cookie |
@@ -75,7 +79,7 @@
 | 存储 | SQLite（优先 `better-sqlite3`，不可用时回退 Node 内置 `node:sqlite`），WAL 模式 |
 | 前端 | Vue 3 + Vite 6 + Vue Router 4 + Element Plus + TDesign Vue Next |
 | 桌面端 | Tauri v2（Rust 启动器 + Node sidecar + 托盘/单实例/自绘标题栏；NSIS 安装包 / 绿色版 / MSIX） |
-| 测试 | 12 组 Node 端到端回归脚本（`server/tests/`，`npm test` 一键执行并汇总，334 条断言）+ 界面冒烟测试（`npm run test:ui`，无头浏览器逐页检查 15 个页面，防白屏 / 卡死回归）+ 1 组手动烟测；并发压测脚本 `npm run loadtest` |
+| 测试 | 17 组 Node 端到端回归脚本（`server/tests/`，`npm test` 一键执行并汇总，681 条断言）+ 界面冒烟测试（`npm run test:ui`，无头浏览器逐页检查 16 个页面，防白屏 / 卡死回归）+ 移动端后台走查（`npm run test:mobile`，3 个手机视口 × 12 个后台页面）；并发压测脚本 `npm run loadtest` |
 
 详细实现原理见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
@@ -93,6 +97,7 @@
 ├── package.json                  # 根脚本与版本定义
 ├── build-desktop.bat             # 一键构建入口（Windows）
 ├── docs/                         # 文档
+│   ├── USER-MANUAL.md            # 软件操作使用手册（日常使用、操作流程、第三方配合与示例）
 │   ├── SPEC.md                   # 需求规格、验收标准与追踪矩阵
 │   ├── PERFORMANCE.md            # 并发压测报告与容量建议
 │   ├── ARCHITECTURE.md           # 架构与实现原理
@@ -102,6 +107,7 @@
 │   ├── PRIVACY.md                # 隐私政策（中英双语）
 │   ├── PRD.md                    # 产品需求文档
 │   ├── ANDROID.md                # Android 客户端构建、使用与真机验证
+│   ├── SSO-INTEGRATION-ASSESSMENT.md  # 第三方单点登录（SSO）接入评估（未实施）
 │   ├── FEASIBILITY-CLIENT-SERVER.md  # 通用客户端与双模式单包可行性分析
 │   ├── internal/                 # 内部文档（TODO.md、MEMORY.md，不随公开库导出）
 │   ├── ui-guidelines.html        # UI 设计规范
@@ -148,7 +154,7 @@
 │   ├── sfx-launcher.rs           # 单文件 EXE 自解压 stub
 │   ├── generate-icons.js         # 生成应用图标（零依赖）
 │   ├── ui-smoke-test.js          # 界面冒烟测试（隔离临时库 + 无头 Chromium 逐页校验）
-│   ├── ui-mobile-audit.js        # 移动端布局走查（3 个手机视口 × 11 个后台页面 + 弹窗）
+│   ├── ui-mobile-audit.js        # 移动端布局走查（3 个手机视口 × 12 个后台页面 + 弹窗）
 │   └── prepare-tauri-resources.js# 打包前暂存运行时资源（白名单）
 ├── tests/
 │   └── proxy-rewrite-page/       # 代理改写自检页（离线测试页面）
@@ -181,15 +187,15 @@ npm run dev
 
 > 若 `web/dist` 已构建，后端会直接托管前端静态文件，访问 `http://127.0.0.1:8080/` 即可，无需单独启动 Vite。
 
-**回归测试**：`cd server && npm test`（12 组套件 / 334 条断言顺序执行并汇总；各套件自带临时端口与数据库，不影响正在运行的服务）。
+**回归测试**：`cd server && npm test`（17 组套件 / 681 条断言顺序执行并汇总；各套件自带临时端口与数据库，不影响正在运行的服务）。
 
-**界面冒烟测试**：根目录 `npm run test:ui`（隔离临时数据库 + 无头 Chromium，遍历登录页、应用门户、个人中心、修改密码页及管理后台 11 个页面共 15 页，校验关键内容、非空正文、无未捕获异常 / `console.error` / 脚本资源加载失败；任一页面白屏或异常即非零退出）。前端另有渲染错误兜底页（`App.vue` `onErrorCaptured`）与首屏看门狗 / 分块重试机制。
+**界面冒烟测试**：根目录 `npm run test:ui`（隔离临时数据库 + 无头 Chromium，遍历登录页、应用门户、个人中心、修改密码页及管理后台 12 个页面共 16 页，校验关键内容、非空正文、无未捕获异常 / `console.error` / 脚本资源加载失败；任一页面白屏或异常即非零退出）。前端另有渲染错误兜底页（`App.vue` `onErrorCaptured`）与首屏看门狗 / 分块重试机制。
 
-**移动端布局走查**：根目录 `npm run test:mobile`（隔离临时数据库 + 无头 Chromium，在 360×640 / 390×844 / 430×932 三个手机视口下逐个打开管理后台 11 个页面与 6 个新增弹窗，校验无横向溢出、侧栏抽屉、固定列不遮挡、弹窗与表单适配；`AUDIT_SHOTS=<目录>` 可保存截图）。
+**移动端布局走查**：根目录 `npm run test:mobile`（隔离临时数据库 + 无头 Chromium，在 360×640 / 390×844 / 430×932 三个手机视口下逐个打开管理后台 12 个页面与新增弹窗，校验无横向溢出、侧栏抽屉、固定列不遮挡、弹窗与表单适配；`AUDIT_SHOTS=<目录>` 可保存截图）。
 
 **并发压测**：根目录执行 `npm run loadtest`（可加 `--users 50 --apps 30 --concurrency 30 --duration 10`），使用临时数据库与临时端口模拟多账号、多应用与登录突发，结束后自动清理；实测结果见 [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)。
 
-**Android 客户端**：根目录执行 `npm run build:android`，产物为 `dist-android/ZeroBound-Android-2.6.1.apk`（不入库；需要 JDK 17 与 Android SDK 34，详见 [`docs/ANDROID.md`](docs/ANDROID.md)）。安装后填写 ZeroBound 服务端的对外地址（如 `192.168.1.20:8080` 或 `https://vpn.example.com`）即可连接并登录使用，无需在手机上部署任何服务端组件。
+**Android 客户端**：根目录执行 `npm run build:android`，产物为 `dist-android/ZeroBound-Android-2.7.1.apk`（不入库；需要 JDK 17 与 Android SDK 34，详见 [`docs/ANDROID.md`](docs/ANDROID.md)）。安装后填写 ZeroBound 服务端的对外地址（如 `192.168.1.20:8080` 或 `https://vpn.example.com`）即可连接并登录使用，无需在手机上部署任何服务端组件。
 
 ## 六、桌面客户端与商店发布
 
@@ -201,7 +207,7 @@ npm run dev
 
 ### Android 客户端
 
-- **获取**：`npm run build:android` 生成 `dist-android/ZeroBound-Android-2.6.1.apk`（发布构建；缺发布签名材料时自动回退调试签名），详见 [`docs/ANDROID.md`](docs/ANDROID.md)。
+- **获取**：`npm run build:android` 生成 `dist-android/ZeroBound-Android-2.7.1.apk`（发布构建；缺发布签名材料时自动回退调试签名），详见 [`docs/ANDROID.md`](docs/ANDROID.md)。
 - **连接方式**：首次打开填写 ZeroBound 服务端对外地址，客户端先校验该地址确为 ZeroBound 服务端（`/healthz`，被反代屏蔽时回退检查登录页），通过后进入远程登录页；登录后门户、公告、应用打开均在应用内完成。
 - **地址规则**：支持 `IP`、`IP:端口`、`https://域名`、`http://主机:端口/子路径`；未写协议时先尝试 HTTPS、失败自动回退 HTTP；自签 HTTPS 证书需在应用内确认。
 - **更换服务端**：在登录页 / 门户按返回键选择「更换服务器地址」，或从桌面图标长按快捷方式直达引导页。
@@ -241,7 +247,7 @@ npm run dev
 
 ## 十、未来规划（暂不实施）
 
-以下方向**暂不实施**：通用客户端中的 **Android 客户端已按「远程服务端地址 + 系统 WebView 壳」路线于 v2.6.0 实现**（见 [`docs/ANDROID.md`](docs/ANDROID.md)），Windows 双模式单包等其余方向（当前版本 v2.6.1）仍不实施，保持现有「服务端与桌面端一体」的交付形态。启动实施前需先拍板方案并补齐公网安全前置项，详见 [`docs/FEASIBILITY-CLIENT-SERVER.md`](docs/FEASIBILITY-CLIENT-SERVER.md)。
+以下方向**暂不实施**：通用客户端中的 **Android 客户端已按「远程服务端地址 + 系统 WebView 壳」路线于 v2.6.0 实现**（见 [`docs/ANDROID.md`](docs/ANDROID.md)），Windows 双模式单包等其余方向（当前版本 v2.7.1）仍不实施，保持现有「服务端与桌面端一体」的交付形态。启动实施前需先拍板方案并补齐公网安全前置项，详见 [`docs/FEASIBILITY-CLIENT-SERVER.md`](docs/FEASIBILITY-CLIENT-SERVER.md)。
 
 | 规划项 | 概要 | 状态 |
 |---|---|---|

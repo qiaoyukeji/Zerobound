@@ -96,8 +96,10 @@
 
 这是零信任网关的心脏，每个请求的处理链：
 
-1. **解析目标**：`/p/:id/*` 取出应用 ID，查库得到规范化后的后端 origin + path_prefix。
-2. **逐请求鉴权**：校验会话 → 校验应用启用 → `hasAppPermission()` → `evaluateApp()` 访问策略 → 决定是否 require_mfa / deny。
+1. **解析目标**：`/p/:id/*` 取出应用 ID，查库得到规范化后的后端 origin + path_prefix；域名模式下则按请求 Host 匹配应用绑定的接入域名（`apps.domains`），**保留原 Host、原路径与原查询串**直接转发（不重写 Location/Set-Cookie/HTML，上游 CORS 与 Cookie Domain 原样透传），仅应用自定义响应 Header 规则与完整逐请求鉴权生效；绑定域名下 `/login`、`/change-password` 与网关认证类接口保留给网关，其余 `/api/*` 归业务应用。
+1.1 **跨域会话**：登录/二次验证成功后由 `ssoSyncUrlFor()` 生成指向其他绑定域名的一次性票据（`sso_tickets`，90s、单次、绑定目标域名），浏览器依次经 `/__zb/sso/continue?t=...` 在各域写入本地会话 Cookie（同一服务端会话，无需同父域），最后跳回源域名回跳地址。
+1.2 **匿名回调与预检**：域名模式下 `OPTIONS` 预检匿名放行；应用 `bypass_paths` 白名单（路径 + 方法 + 可选 IP/CIDR）命中的请求免会话转发并记录「匿名回调」审计，按 IP 限流 120 次/分钟、请求体上限 1MB。
+2. **逐请求鉴权**：校验会话 → 校验应用启用 → **公网应用直接返回 403（「公网应用不经过网关代理」，不转发上游；WebSocket 升级直接断开）** → `hasAppPermission()` → `evaluateApp()` 访问策略 → 决定是否 require_mfa / deny。
 3. **路径重写**：`normalizeTargetPath()` 拼接 path_prefix 与请求剩余路径，避免重复/丢失（这是"应用打不开"问题的修复点）。
 4. **请求改写** `applyHeaderRules()`：按应用配置的 Header 规则对请求/响应做 set/remove，支持占位符。
 5. **内容改写**：
@@ -115,7 +117,7 @@
 - 基于 RFC 6238 TOTP：HMAC-SHA1、6 位、30 秒周期；`otpauthUri()` 生成可扫码的跳转链接。
 - 恢复码：一次性、哈希存储、可重新生成。
 - 可信设备：`trusted_devices` 表，30 天有效期，登录时可勾选免除二次验证。
-- 二维码由 `qrcode.js`（零依赖）生成 SVG，供前端直接渲染。
+- 二维码由 `qrcode.js`（零依赖纯 JS QR 编码器，Byte 模式自动选版本、纠错级别 M）生成 SVG，供前端以 `<img>` 直接渲染；实现包含寻像 / 校正 / 定位图案、格式信息 BCH(15,5) 与版本信息 BCH(18,6)、掩码评分与数据块交错，`qrcode-test.js` 做结构校验与已知矩阵哈希回归（已用独立解码器验证可还原 `otpauth://` URI）。
 
 ### 3.5.1 邮箱验证码 — `server/src/email-otp.js`
 
@@ -147,7 +149,8 @@
 ### 3.9 数据库层 — `server/src/db.js`
 
 - 双引擎：优先 `better-sqlite3`；若原生模块不可用，回退 Node 22 内置 `node:sqlite`（实验特性）。
-- 启动时创建全部表并 `INSERT OR IGNORE` 默认设置；所有结构变更通过幂等迁移完成（含历史脏数据 `target_url` 拆分、站点名品牌升级）。
+- 启动时创建全部表并 `INSERT OR IGNORE` 默认设置；所有结构变更通过幂等迁移完成（含历史脏数据 `target_url` 拆分、站点名品牌升级、旧默认门户文案迁移）。
+- 应用类型：`apps.app_type`（`proxy` 内网代理应用 / `public` 公网直达应用，默认 `proxy`）与 `apps.public_url`（仅公网应用使用）；公网应用保存时强制清空 `target_url` / `path_prefix` 与全部代理增强字段，`PUT` 不允许切换类型。
 - 账号分组三表：`user_groups`（`id/name/parent_id/sort_order/description` 树形结构）、`user_group_members`（账号—分组，多对多）、`user_group_apps`（分组—应用授权），并为 `parent_id`、`group_id`、`app_id` 建索引；分组树最多 10 层、禁止循环父子关系、含子分组的分组不可直接删除。
 - 性能设置：WAL + `PRAGMA synchronous = NORMAL` + `busy_timeout = 5000`；`getSetting/setSetting` 使用模块级预编译语句。
 - `transaction()` 兼容层抹平两种引擎的事务 API 差异。
@@ -192,9 +195,9 @@
 | `AppFooter.vue` | 全站底部信息栏（`full` 含品牌行 + URL + 版权 / 许可 / 隐私政策 / 版本；`compact` 用于登录、改密与后台底栏），内嵌 `CurrentUrl`；可选 `note` prop 在版权行前显示门户页脚说明 |
 | `CurrentUrl.vue` | 当前页面 URL 展示（路由 + origin 实时拼接、长地址截断 tooltip）、一键复制（剪贴板失败回退 `execCommand`）与在系统浏览器打开 |
 | `views/Login.vue` | 登录页（TDesign 表单 + 两步登录：密码 → MFA），品牌区展示英文名与标语，底部为紧凑信息栏 |
-| `views/Portal.vue` | 员工应用橱窗，卡片式展示已授权应用；点击「打开应用」在桌面端弹出独立应用窗口（浏览器端新标签）；左上角名称、主标题/副标题、公告区/应用区标题与页脚说明读取 `/api/session` 的 `settings.portal*`（后台「系统设置 → 门户文案」可配，留空回退默认） |
+| `views/Portal.vue` | 员工应用橱窗，卡片式展示已授权应用；内网应用点击「打开应用」在桌面端弹出独立应用窗口（浏览器端新标签），公网应用标注「公网直达」并在浏览器新标签 / 桌面端系统浏览器打开公网地址（不经过代理）；左上角名称、主标题/副标题、公告区/应用区标题与页脚说明读取 `/api/session` 的 `settings.portal*`（后台「系统设置 → 门户文案」可配，留空回退默认：门户副标题「您可访问以下已授权的内网与公网应用，点击卡片打开」、应用区标题「应用中心」） |
 | `views/Profile.vue` | 个人中心：改密、MFA 管理、可信设备、登录记录 |
-| `views/admin/*.vue` | 管理后台 11 个页面（概览、账号、账号分组、角色、应用、分类、公告、日志、策略、告警、设置）；侧栏由 `Layout.vue` 的 `navGroups` 按功能分组渲染（底部展示英文名与标语），内容区底部为紧凑信息栏，各页标题 / 关键按钮使用 `HelpTip` 解释 |
+| `views/admin/*.vue` | 管理后台 12 个页面（概览、账号、账号分组、角色、内网应用、公网应用、分类、公告、日志、策略、告警、设置）；「公网应用」(`PublicApps.vue`) 复用 `Apps.vue`，按路由名 `admin-public-apps` 切换为公网直达模式（仅展示名称 / 分类 / 公网地址 / 授权 / 状态等字段，隐藏代理增强配置）；侧栏由 `Layout.vue` 的 `navGroups` 按功能分组渲染（底部展示英文名与标语），内容区底部为紧凑信息栏，各页标题 / 关键按钮使用 `HelpTip` 解释 |
 
 ---
 
@@ -207,7 +210,7 @@
   - **托盘与窗口**：启用 `tray-icon` feature，托盘图标 tooltip 与禁用态状态项实时显示「启动中 / 运行中 host:port / 后端已停止」；菜单含「打开主窗口」「在浏览器中打开」「退出」；左键单击（抬起）/双击唤起窗口，主窗口关闭事件（仅 `label == "main"`）`prevent_close` 后隐藏到托盘，选择「退出」才真正结束进程与 sidecar。
   - **无边框窗口与自绘标题栏**：主窗口以 `.decorations(false).shadow(true)` 创建（保留系统阴影、边缘缩放与最大化不遮挡任务栏），由前端 `TitleBar.vue` 自绘标题栏；Rust 侧注册 `win_control`（minimize / toggle_maximize / close / start_dragging）与 `win_state` 命令，供标题栏通过 IPC 调用。
   - **打开应用与外部浏览器**：`open_app_window(url, title)` 以 `WebviewWindowBuilder::new(&app, label, WebviewUrl::External(...))` 创建独立应用窗口（label `app-{pid}-{seq}`、标题 `{应用名} · 零界零信任WebVPN`、1180×780、最小 720×480、居中、可缩放、系统原生标题栏），与主窗口同 WebView2 用户数据目录共享会话 Cookie；子窗口关闭不受 `prevent_close` 拦截。`open_external_url(url)` 校验仅 `http/https`（`is_http_url`）后经 `open_url_in_system_browser`（Windows `cmd /C start "" url` / macOS `open` / Linux `xdg-open`）交由系统默认浏览器打开，托盘「在浏览器中打开」`open_in_browser` 复用同一函数。
-- `tauri.conf.json`：产品名「零界零信任WebVPN」，版本 `2.6.1`，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
+- `tauri.conf.json`：产品名「零界零信任WebVPN」，版本 `2.7.1`，`externalBin: binaries/node-server`，`resources: resources/app`，`beforeBuildCommand` 调用资源准备脚本，`targets: [nsis]`。
 - `build.rs` 与远程页面 IPC 授权：主窗口加载 `http://127.0.0.1:<port>/login` 属 Tauri `Origin::Remote`，默认 ACL 会拒绝 `invoke`。`build.rs` 以 `tauri_build::Attributes::new().app_manifest(AppManifest::new().commands(&["win_control", "win_state", "open_app_window", "open_external_url"]))` 声明命令清单，`tauri-build` 自动生成 `permissions/autogenerated/allow-*.toml`；`capabilities/default.json` 使用 `windows: ["main"]` + `remote.urls`（`http://127.0.0.1:*`、`localhost`、`10.*`、`172.*`、`192.168.*` 的 http/https）+ 对应的 `allow-win-control` 等权限，仅授予主窗口；`app-*` 子窗口由独立 `WebviewWindowBuilder` 创建，不继承该 capability（子窗口页面无需调用壳命令）。
 - 全局渲染错误边界：`web/src/App.vue` 通过 `onErrorCaptured` 捕获子树渲染异常，显示 `.zt-fallback` 兜底页（错误摘要、「重新加载」`location.reload()`、「返回登录」），路由切换时自动清除；与 `web/index.html` 首屏骨架 / 看门狗、`main.js` 的 `router.onError` 分块重试和 `app.mount` try/catch 共同防止白屏。
 - 前端配合：桌面壳下根路径直接进入登录页，浏览器部署形态仍保留产品首页；`Login.vue` / `Portal.vue` 已移除端口、运行信息与开发者邮箱展示；`admin/Layout.vue` 顶栏服务胶囊展示 `host:port`；`admin/Settings.vue` 提供绑定 IP/端口配置并在切换后自动跳转新地址、「门户文案」标签页（`portalBrandName` / `portalTitle` / `portalSubtitle` / `portalNoticeTitle` / `portalAppsTitle` / `portalFooterText`，经 `SETTING_MAP` 落库并通过 `/api/session` 下发）；`zt_device_id` 使用 Cookie（同主机名跨端口共享）。
@@ -251,14 +254,16 @@ Android 客户端采用「远程服务端地址 + 系统 WebView 壳」路线（
 
 ## 7. 测试
 
-`server/tests/` 目录下 12 组端到端脚本（另含手动烟测 `smoke-test.js`），累计 334 条断言全部通过：
+`server/tests/` 目录下 17 组端到端脚本（另含手动烟测 `smoke-test.js`），累计 681 条断言全部通过：
 
-**界面冒烟测试**：`scripts/ui-smoke-test.js`（根目录 `npm run test:ui`）在系统临时目录建隔离数据库，以环境变量注入端口、`DB_PATH`、`STATIC_DIR` 启动后端，写入测试管理员、分类、应用与一个需改密测试账号；随后启动无头 Chromium（CDP `Runtime` / `Log` / `Network` 域），逐页校验 15 个页面（登录、门户、个人中心、修改密码与后台 11 页）的关键内容、非空正文、路由一致、无 `#zt-boot` / `.zt-fallback`、无未捕获异常 / `console.error` / 脚本资源加载失败，结束时关闭浏览器并清理临时目录。
+**界面冒烟测试**：`scripts/ui-smoke-test.js`（根目录 `npm run test:ui`）在系统临时目录建隔离数据库，以环境变量注入端口、`DB_PATH`、`STATIC_DIR` 启动后端，写入测试管理员、分类、内网应用、公网应用与一个需改密测试账号；随后启动无头 Chromium（CDP `Runtime` / `Log` / `Network` 域），逐页校验 16 个页面（登录、门户、个人中心、修改密码与后台 12 页）的关键内容、非空正文、路由一致、无 `#zt-boot` / `.zt-fallback`、无未捕获异常 / `console.error` / 脚本资源加载失败，结束时关闭浏览器并清理临时目录。移动端后台走查 `scripts/ui-mobile-audit.js`（`npm run test:mobile`）在 360×640 / 390×844 / 430×932 三个视口逐页检查后台 12 页与新增弹窗，共 36 项。
 
 | 脚本 | 覆盖 |
 |---|---|
 | `functional-test.js` | 账号/角色/应用 CRUD 与授权（33） |
-| `first-login-test.js` | 首次登录强制改密、默认凭据提示、重置密码强制改密（23） |
+| `first-login-test.js` | 首次登录强制改密（免当前密码）、默认凭据提示、重置密码强制改密、主动改密校验当前密码（26） |
+| `qrcode-test.js` | QR 编码器结构规范（寻像/时序/格式/版本信息）与已知矩阵基准（20） |
+| `public-apps-test.js` | 公网应用校验、代理字段清空、类型过滤、门户可见性、`/p/:id` 拦截且不转发、连通检测（29） |
 | `phase2-test.js` | MFA/策略/水印/脱敏/SSO/告警（54） |
 | `https-test.js` | HTTPS 与强制跳转（23） |
 | `proxy-enhance-test.js` | Header 规则与内层代理（19） |
@@ -280,6 +285,7 @@ Android 客户端采用「远程服务端地址 + 系统 WebView 壳」路线（
 ## 8. 扩展指引
 
 - **新增安全能力**：在 `proxy.js` 的请求/响应改写链中插入处理函数，并在 `api.js` 增加对应配置项与前端页面。
-- **接入新应用**：管理后台「内网应用」登记后端地址与路径前缀 → 「分配用户」或「分配分组」授权 → 门户点击打开（桌面端创建独立原生应用窗口并共享登录会话，浏览器端新标签打开）。
+- **接入新应用**：管理后台「内网应用」登记后端地址与路径前缀 → 「分配用户」或「分配分组」授权 → 门户点击打开（桌面端创建独立原生应用窗口并共享登录会话，浏览器端新标签打开）；仅需在门户统一展示并跳转的公网系统在「公网应用」登记公网地址即可（不经过网关代理，`/p/:id/*` 返回 403）。
+- **接入第三方单点登录**：当前未实现，方案、改动范围与工作量见 [`SSO-INTEGRATION-ASSESSMENT.md`](SSO-INTEGRATION-ASSESSMENT.md)（推荐 OIDC 授权码 + PKCE 优先、SAML 2.0 其次、LDAP 仅做账号同步）。
 - **增加 TDesign 组件**：组件已在 `main.js` 按需注册，模板中直接使用 `t-*` 标签；视觉由 `tdesign.css` 桥接层统一。
 - **更换数据库**：如需 PostgreSQL/MySQL，可替换 `db.js` 中的查询实现（当前大量 SQL 集中在 `db.js` 与各模块）。

@@ -5,10 +5,11 @@
  * 覆盖：
  *   1) 默认管理员仍使用初始密码时，/api/login-hint 下发默认账号密码提示
  *   2) 初始管理员登录返回 mustChangePassword，受限会话除修改密码外接口一律 403
- *   3) 弱密码 / 与原密码相同被拒绝；合规新密码修改成功后解除限制
+ *   3) 首次改密不要求当前密码（仅提交 newPassword）；弱密码 / 与原密码相同被拒绝；合规新密码修改成功后解除限制
  *   4) 改密后登录提示自动隐藏、旧密码失效、新密码可正常登录
  *   5) 管理员重置密码后，该用户下次登录同样被强制改密
  *   6) 管理员新建的账号不强制首次改密
+ *   7) 个人中心主动改密（非强制场景）仍必须校验当前密码
  * 运行：cd server && node tests/first-login-test.js
  */
 const { spawn } = require('node:child_process');
@@ -88,15 +89,15 @@ async function main() {
   r = await req('/api/session', { cookie: firstCookie });
   check('session 返回 mustChangePassword=true', r.status === 200 && r.data.user?.mustChangePassword === true);
 
-  // 3) 改密校验与成功改密
-  r = await req('/api/my/password', { method: 'POST', cookie: firstCookie, body: { oldPassword: 'Admin@123456', newPassword: 'simpleonly' } });
+  // 3) 改密校验与成功改密：首次改密不要求输入当前密码，只需提交新密码
+  r = await req('/api/my/password', { method: 'POST', cookie: firstCookie, body: { newPassword: 'simpleonly' } });
   check('弱密码被拒绝', r.status === 400, r.data.error || '');
-  r = await req('/api/my/password', { method: 'POST', cookie: firstCookie, body: { oldPassword: 'Admin@123456', newPassword: 'Admin@123456' } });
+  r = await req('/api/my/password', { method: 'POST', cookie: firstCookie, body: {} });
+  check('缺少新密码被拒绝', r.status === 400, r.data.error || '');
+  r = await req('/api/my/password', { method: 'POST', cookie: firstCookie, body: { newPassword: 'Admin@123456' } });
   check('新旧密码相同被拒绝', r.status === 400 && String(r.data.error || '').includes('不能与原密码相同'), r.data.error || '');
-  r = await req('/api/my/password', { method: 'POST', cookie: firstCookie, body: { oldPassword: 'wrong-old', newPassword: 'First@Pass2026' } });
-  check('原密码错误被拒绝', r.status === 400, r.data.error || '');
-  r = await req('/api/my/password', { method: 'POST', cookie: firstCookie, body: { oldPassword: 'Admin@123456', newPassword: 'First@Pass2026' } });
-  check('合规新密码修改成功', r.status === 200, JSON.stringify(r.data));
+  r = await req('/api/my/password', { method: 'POST', cookie: firstCookie, body: { newPassword: 'First@Pass2026' } });
+  check('首次改密无需当前密码即可成功', r.status === 200, JSON.stringify(r.data));
 
   // 4) 改密后限制解除、提示隐藏、旧密码失效
   r = await req('/api/admin/overview', { cookie: firstCookie });
@@ -126,10 +127,18 @@ async function main() {
   check('重置后登录被标记待改密', uLogin2.status === 200 && uLogin2.data.user?.mustChangePassword === true, JSON.stringify(uLogin2.data));
   r = await req('/api/my/apps', { cookie: uLogin2.cookie });
   check('重置后待改密会话访问业务接口被拦截', r.status === 403, `HTTP ${r.status}`);
-  r = await req('/api/my/password', { method: 'POST', cookie: uLogin2.cookie, body: { oldPassword: 'Again@12345', newPassword: 'Final@123456' } });
-  check('重置后完成改密成功', r.status === 200, JSON.stringify(r.data));
+  r = await req('/api/my/password', { method: 'POST', cookie: uLogin2.cookie, body: { newPassword: 'Final@123456' } });
+  check('重置后完成改密成功（无需当前密码）', r.status === 200, JSON.stringify(r.data));
   r = await req('/api/my/apps', { cookie: uLogin2.cookie });
   check('改密后业务接口恢复访问', r.status === 200, `HTTP ${r.status}`);
+
+  // 7) 个人中心主动改密（非强制场景）：仍必须校验当前密码
+  r = await req('/api/my/password', { method: 'POST', cookie: uLogin2.cookie, body: { newPassword: 'Self@123456' } });
+  check('主动改密缺少当前密码被拒绝', r.status === 400, r.data.error || '');
+  r = await req('/api/my/password', { method: 'POST', cookie: uLogin2.cookie, body: { oldPassword: 'Wrong@123456', newPassword: 'Self@123456' } });
+  check('主动改密当前密码错误被拒绝', r.status === 400, r.data.error || '');
+  r = await req('/api/my/password', { method: 'POST', cookie: uLogin2.cookie, body: { oldPassword: 'Final@123456', newPassword: 'Self@123456' } });
+  check('主动改密校验当前密码后成功', r.status === 200, JSON.stringify(r.data));
 }
 
 main().then(() => {

@@ -1,14 +1,19 @@
 <template>
   <div>
-    <h1 class="page-title">内网应用 <HelpTip content="把内网的 Web 系统登记为可代理访问的应用。创建后需在「分配用户」中授权账号，用户才能从门户打开。" /></h1>
+    <h1 class="page-title">
+      {{ isPublic ? '公网应用' : '内网应用' }}
+      <HelpTip :content="isPublic
+        ? '登记公网上的 Web 系统（不经过网关代理），在门户统一展示；保存后需在「分配用户 / 分配分组」中授权，用户才能看到并直达。'
+        : '把内网的 Web 系统登记为可代理访问的应用。创建后需在「分配用户」中授权账号，用户才能从门户打开。'" />
+    </h1>
     <div class="toolbar">
-      <el-tooltip content="登记一个新的内网 Web 应用，配置后端地址与访问路径" placement="top">
-        <el-button type="primary" :icon="Plus" @click="create">新增应用</el-button>
+      <el-tooltip :content="isPublic ? '登记一个新的公网 Web 应用，在门户中统一展示并直接跳转' : '登记一个新的内网 Web 应用，配置后端地址与访问路径'" placement="top">
+        <el-button type="primary" :icon="Plus" @click="create">{{ isPublic ? '新增公网应用' : '新增应用' }}</el-button>
       </el-tooltip>
       <el-tooltip content="重新读取应用列表，同步最新配置" placement="top">
         <el-button :icon="Refresh" @click="load">刷新</el-button>
       </el-tooltip>
-      <el-tooltip content="查看支持代理的应用类型与限制" placement="top">
+      <el-tooltip v-if="!isPublic" content="查看支持代理的应用类型与限制" placement="top">
         <el-button :icon="QuestionFilled" @click="showSupportGuide">代理能力说明</el-button>
       </el-tooltip>
     </div>
@@ -24,12 +29,21 @@
             <span v-else class="text-muted">未分类</span>
           </template>
         </el-table-column>
-        <el-table-column prop="target_url" min-width="220" show-overflow-tooltip>
+        <el-table-column v-if="isPublic" prop="public_url" min-width="280" show-overflow-tooltip>
+          <template #header>
+            公网地址 <HelpTip content="点击门户卡片将直接打开此地址，不经过网关代理。仅支持 http:// 或 https:// 的完整 URL。" />
+          </template>
+          <template #default="{ row }">
+            <el-tag size="small" type="success" effect="plain" style="margin-right:6px">直达</el-tag>
+            <span>{{ row.public_url }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="!isPublic" prop="target_url" min-width="220" show-overflow-tooltip>
           <template #header>
             后端地址 <HelpTip content="代理实际转发到的目标地址（协议+域名+端口）。点击「连通检测」可验证是否可达。" />
           </template>
         </el-table-column>
-        <el-table-column prop="path_prefix" width="120">
+        <el-table-column v-if="!isPublic" prop="path_prefix" width="120">
           <template #header>
             路径前缀 <HelpTip content="当后端应用不在根路径时需要填写，如 /admin；一般留空即可。" />
           </template>
@@ -57,7 +71,7 @@
             </el-tooltip>
           </template>
         </el-table-column>
-        <el-table-column width="180">
+        <el-table-column v-if="!isPublic" width="180">
           <template #header>
             安全增强 <HelpTip content="水印、数据脱敏、SSO 代填等应用层安全措施，按需开启。" />
           </template>
@@ -68,7 +82,7 @@
             <span v-if="!row.watermark_enabled && !row.mask_sensitive && !row.sso_enabled" class="text-muted">-</span>
           </template>
         </el-table-column>
-        <el-table-column width="140">
+        <el-table-column v-if="!isPublic" width="140">
           <template #header>
             代理增强 <HelpTip content="自定义请求/响应 Header 规则与内层正向代理配置。" />
           </template>
@@ -86,14 +100,14 @@
             <el-tooltip content="把该应用授权给账号分组，分组及下级分组成员自动继承" placement="top">
               <el-button link type="primary" @click="assignGroups(row)">分配分组</el-button>
             </el-tooltip>
-            <el-tooltip content="修改该应用的地址、路径与安全配置" placement="top">
+            <el-tooltip :content="isPublic ? '修改该应用的名称、地址与展示信息' : '修改该应用的地址、路径与安全配置'" placement="top">
               <el-button link type="primary" @click="edit(row)">编辑</el-button>
             </el-tooltip>
-            <el-tooltip content="测试后端地址是否可达（返回 HTTP 状态码）" placement="top">
+            <el-tooltip :content="isPublic ? '检测公网地址是否可访问（返回 HTTP 状态码）' : '测试后端地址是否可达（返回 HTTP 状态码）'" placement="top">
               <el-button link type="primary" @click="check(row)">连通检测</el-button>
             </el-tooltip>
-            <el-tooltip content="在新窗口以当前登录态打开该应用" placement="top">
-              <el-button link type="primary" @click="openApp(row)" title="在桌面应用窗口或浏览器新标签打开该应用门户">打开</el-button>
+            <el-tooltip :content="isPublic ? '在新窗口直接打开该公网地址' : '在新窗口以当前登录态打开该应用'" placement="top">
+              <el-button link type="primary" @click="openApp(row)" title="在桌面应用窗口或浏览器新标签打开该应用">打开</el-button>
             </el-tooltip>
             <el-tooltip content="删除应用及其全部授权" placement="top">
               <el-button link type="danger" @click="remove(row)">删除</el-button>
@@ -103,10 +117,12 @@
       </el-table>
     </div>
 
-    <el-dialog v-model="dialog" :title="editing ? '编辑应用' : '新增应用'" width="620px">
+    <el-dialog v-model="dialog" :title="editing ? (isPublic ? '编辑公网应用' : '编辑应用') : (isPublic ? '新增公网应用' : '新增应用')" width="620px">
+      <el-alert v-if="isPublic" type="info" :closable="false" show-icon style="margin-bottom:14px"
+        title="公网应用不在网关内代理，仅统一登记、授权与展示；水印、脱敏、SSO 代填等代理增强不适用。" />
       <el-form :model="form" label-width="110px">
         <el-form-item label="应用名称">
-          <el-input v-model="form.name" placeholder="如：OA 系统" />
+          <el-input v-model="form.name" :placeholder="isPublic ? '如：企业官网' : '如：OA 系统'" />
         </el-form-item>
 
         <el-form-item label="所属分类">
@@ -118,35 +134,84 @@
           </div>
         </el-form-item>
 
-        <!-- 填写后端地址后，实时展示最终完整 URL，避免路径拼错导致白屏 -->
-        <el-form-item label="后端地址">
-          <el-input v-model="form.targetUrl" placeholder="http://10.0.0.10:8080" />
-          <div class="text-muted" style="line-height:1.4;margin-top:4px">
-            只填协议 + 域名 + 端口，如 <code>http://10.0.0.10:8080</code>；<b style="color:#d97706">不要</b>粘贴带页面路径或 <code>#</code> 的完整网址。
-          </div>
-          <div class="url-preview" :class="{ invalid: targetPreviewInvalid }">
-            <div class="url-preview-head">
-              <el-icon><Connection /></el-icon>
-              <span>填写完成后的最终地址</span>
-              <el-tag v-if="!targetPreviewInvalid" size="small" type="success" effect="plain">实时生效</el-tag>
+        <template v-if="isPublic">
+          <el-form-item label="公网地址">
+            <el-input v-model="form.publicUrl" placeholder="https://www.example.com" />
+            <div class="text-muted" style="line-height:1.4;margin-top:4px">
+              填写完整的 <code>http://</code> 或 <code>https://</code> 地址（可含路径与参数）；用户点击门户卡片时直接打开，不经过网关。
             </div>
-            <div class="url-preview-flow">
-              <span class="flow-label">用户打开</span>
-              <code class="flow-code">/p/{{ form.id || '{应用ID}' }}/</code>
-              <el-icon class="flow-arrow"><Right /></el-icon>
-              <span class="flow-label">代理目标</span>
-              <code class="flow-code target">{{ targetPreview }}</code>
+            <div class="url-preview" :class="{ invalid: publicPreviewInvalid }">
+              <div class="url-preview-head">
+                <el-icon><Connection /></el-icon>
+                <span>门户跳转地址</span>
+                <el-tag v-if="!publicPreviewInvalid" size="small" type="success" effect="plain">不经过代理</el-tag>
+              </div>
+              <div class="url-preview-flow">
+                <span class="flow-label">用户点击卡片</span>
+                <el-icon class="flow-arrow"><Right /></el-icon>
+                <code class="flow-code target">{{ publicPreview }}</code>
+              </div>
+              <div v-if="publicPreviewInvalid" class="url-preview-err">地址无效，请输入以 http:// 或 https:// 开头的完整地址</div>
             </div>
-            <div v-if="targetPreviewInvalid" class="url-preview-err">地址无效，请检查后重新填写</div>
-            <div v-else class="url-preview-tip">用户访问门户中的 <code>/p/{{ form.id || '{应用ID}' }}/</code>，网关将转发到上方代理目标。</div>
-          </div>
-        </el-form-item>
-        <el-form-item label="路径前缀">
-          <el-input v-model="form.pathPrefix" placeholder="选填，如 /admin" />
-          <div class="text-muted" style="line-height:1.4;margin-top:4px">
-            仅当后端应用不在根路径时填写，例如实际地址是 <code>http://host/admin/</code>，这里填 <code>/admin</code>。上方「最终地址」会实时反映填写结果。
-          </div>
-        </el-form-item>
+          </el-form-item>
+        </template>
+        <template v-else>
+          <!-- 填写后端地址后，实时展示最终完整 URL，避免路径拼错导致白屏 -->
+          <el-form-item label="后端地址">
+            <el-input v-model="form.targetUrl" placeholder="http://10.0.0.10:8080" />
+            <div class="text-muted" style="line-height:1.4;margin-top:4px">
+              只填协议 + 域名 + 端口，如 <code>http://10.0.0.10:8080</code>；<b style="color:#d97706">不要</b>粘贴带页面路径或 <code>#</code> 的完整网址。
+            </div>
+            <div class="url-preview" :class="{ invalid: targetPreviewInvalid }">
+              <div class="url-preview-head">
+                <el-icon><Connection /></el-icon>
+                <span>填写完成后的最终地址</span>
+                <el-tag v-if="!targetPreviewInvalid" size="small" type="success" effect="plain">实时生效</el-tag>
+              </div>
+              <div class="url-preview-flow">
+                <span class="flow-label">用户打开</span>
+                <code class="flow-code">/p/{{ form.id || '{应用ID}' }}/</code>
+                <el-icon class="flow-arrow"><Right /></el-icon>
+                <span class="flow-label">代理目标</span>
+                <code class="flow-code target">{{ targetPreview }}</code>
+              </div>
+              <div v-if="targetPreviewInvalid" class="url-preview-err">地址无效，请检查后重新填写</div>
+              <div v-else class="url-preview-tip">用户访问门户中的 <code>/p/{{ form.id || '{应用ID}' }}/</code>，网关将转发到上方代理目标。</div>
+            </div>
+          </el-form-item>
+          <el-form-item label="路径前缀">
+            <el-input v-model="form.pathPrefix" placeholder="选填，如 /admin" />
+            <div class="text-muted" style="line-height:1.4;margin-top:4px">
+              仅当后端应用不在根路径时填写，例如实际地址是 <code>http://host/admin/</code>，这里填 <code>/admin</code>。上方「最终地址」会实时反映填写结果。
+            </div>
+          </el-form-item>
+          <el-form-item label="接入域名">
+            <el-input v-model="form.domains" type="textarea" :rows="2"
+              placeholder="选填，如 oa.example.com,b.example.com（逗号或换行分隔）" />
+            <div class="text-muted" style="line-height:1.4;margin-top:4px">
+              域名模式：公网 DNS 把域名解析到网关后，网关按 Host 命中本应用并保留原域名、原路径与原 Host 转发，页面/CORS/Cookie 均无需改造；留空则只走 <code>/p/{应用ID}/</code> 路径模式。多个域名用逗号或换行分隔，同一域名只能绑定一个应用。
+            </div>
+          </el-form-item>
+          <el-form-item label="匿名回调路径">
+            <div style="width:100%">
+              <div v-for="(rule, i) in form.bypassPaths" :key="i" class="header-rule" style="flex-wrap:wrap">
+                <el-input v-model="rule.path" placeholder="精确路径，如 /wecom/callback" style="flex:1;min-width:170px" />
+                <el-select v-model="rule.methods" multiple collapse-tags style="width:150px">
+                  <el-option v-for="m in BYPASS_METHODS" :key="m" :label="m" :value="m" />
+                </el-select>
+                <el-input v-model="rule.ipWhitelist" placeholder="来源 IP/CIDR（选填）" style="width:150px" />
+                <el-input v-model="rule.note" placeholder="备注（选填）" style="width:120px" />
+                <el-button :icon="Delete" circle @click="form.bypassPaths.splice(i, 1)" />
+              </div>
+              <el-tooltip content="为第三方平台回调（企业微信 / 钉钉 / 支付等）添加免登录路径" placement="top">
+                <el-button :icon="Plus" @click="addBypassPath">添加回调路径</el-button>
+              </el-tooltip>
+              <div class="text-muted" style="line-height:1.4;margin-top:6px">
+                命中「路径 + 请求方法」的请求无需登录会话直接转发到本应用；仅支持精确路径或以 <code>/*</code> 结尾的前缀，禁止整站根路径。网关按来源 IP 限流 120 次/分钟、请求体上限 1MB 并审计标记为匿名回调，真伪校验仍由后端应用完成。
+              </div>
+            </div>
+          </el-form-item>
+        </template>
         <el-form-item label="应用图标">
           <el-select v-model="form.icon" filterable allow-create default-first-option clearable
             placeholder="选择内置图标，或直接输入图片 URL" style="width:330px">
@@ -159,95 +224,99 @@
           </div>
         </el-form-item>
         <el-form-item label="应用描述"><el-input v-model="form.description" placeholder="应用描述，展示在应用橱窗" /></el-form-item>
-        <el-form-item>
-          <template #label>超时(毫秒) <HelpTip content="等待后端响应的最长时间，超时后网关返回错误页。默认 30 秒，慢系统可调大。" /></template>
-          <el-input-number v-model="form.timeoutMs" :min="1000" :max="300000" :step="1000" />
-        </el-form-item>
-        <el-form-item label="透传 Cookie">
-          <el-switch v-model="form.passCookie" />
-          <span class="text-muted" style="margin-left:10px">关闭后将不向后端应用传递浏览器 Cookie</span>
-        </el-form-item>
-        <el-form-item label="跳过证书校验">
-          <el-switch v-model="form.skipTlsVerify" />
-          <span class="text-muted" style="margin-left:10px">仅后端为内网自签 HTTPS 时开启</span>
-        </el-form-item>
-        <el-form-item label="启用"><el-switch v-model="form.enabled" /></el-form-item>
-
-        <el-divider content-position="left">
-          安全增强
-          <HelpTip content="对通过网关访问的页面追加防护：水印用于溯源，脱敏用于隐藏敏感数据。均按需开启，对应用本身无侵入。" />
-        </el-divider>
-        <el-form-item label="网页水印">
-          <el-switch v-model="form.watermarkEnabled" />
-          <span class="text-muted" style="margin-left:10px">页面叠加账号+IP+时间水印，防范截图外传</span>
-        </el-form-item>
-        <el-form-item label="数据脱敏">
-          <el-switch v-model="form.maskSensitive" />
-          <span class="text-muted" style="margin-left:10px">自动脱敏页面中的身份证、手机号、银行卡</span>
-        </el-form-item>
-
-        <el-divider content-position="left">
-          单点登录 · 表单代填
-          <HelpTip content="针对不支持标准 SSO 协议的老系统：用户打开应用时，网关自动把账号密码填入其登录框，实现无感登录。" />
-        </el-divider>
-        <el-form-item label="启用SSO代填">
-          <el-switch v-model="form.ssoEnabled" />
-          <span class="text-muted" style="margin-left:10px">对无标准协议的老系统，自动填入账号密码</span>
-        </el-form-item>
-        <template v-if="form.ssoEnabled">
-          <el-form-item label="用户名输入框">
-            <el-input v-model="form.ssoUserField" placeholder="如 username（input 的 name 或 id）" />
+        <template v-if="!isPublic">
+          <el-form-item>
+            <template #label>超时(毫秒) <HelpTip content="等待后端响应的最长时间，超时后网关返回错误页。默认 30 秒，慢系统可调大。" /></template>
+            <el-input-number v-model="form.timeoutMs" :min="1000" :max="300000" :step="1000" />
           </el-form-item>
-          <el-form-item label="密码输入框">
-            <el-input v-model="form.ssoPassField" placeholder="如 password；留空则自动定位第一个 password 输入框" />
+          <el-form-item label="透传 Cookie">
+            <el-switch v-model="form.passCookie" />
+            <span class="text-muted" style="margin-left:10px">关闭后将不向后端应用传递浏览器 Cookie</span>
           </el-form-item>
-          <el-form-item label="代填账号">
-            <el-input v-model="form.ssoUsername" placeholder="后端系统登录账号（留空则用门户账号）" />
-          </el-form-item>
-          <el-form-item label="代填密码">
-            <el-input v-model="form.ssoPassword" type="password" show-password
-              :placeholder="form.ssoPasswordSet ? '已配置，留空表示不修改' : '后端系统登录密码'" />
-          </el-form-item>
-          <el-form-item label="自动提交">
-            <el-switch v-model="form.ssoAutoSubmit" />
-            <span class="text-muted" style="margin-left:10px">填入后自动提交登录表单</span>
+          <el-form-item label="跳过证书校验">
+            <el-switch v-model="form.skipTlsVerify" />
+            <span class="text-muted" style="margin-left:10px">仅后端为内网自签 HTTPS 时开启</span>
           </el-form-item>
         </template>
+        <el-form-item label="启用"><el-switch v-model="form.enabled" /></el-form-item>
 
-        <el-divider content-position="left">
-          代理增强
-          <HelpTip content="高级转发配置：内层代理用于经正向代理访问目标；Header 规则用于增删转发时的请求/响应头。普通场景无需配置。" />
-        </el-divider>
-        <el-form-item label="内层代理">
-          <el-input v-model="form.upstreamProxy" placeholder="选填，如 http://proxy.internal:3128" />
-          <div class="text-muted" style="line-height:1.4;margin-top:4px">
-            内网应用需经正向代理才能访问时填写；支持 HTTP/HTTPS 代理与 Basic 认证（http://user:pass@host:port）
-          </div>
-        </el-form-item>
-        <el-form-item label="Header 规则">
-          <div style="width:100%">
-            <div v-for="(rule, i) in form.headerRules" :key="i" class="header-rule">
-              <el-select v-model="rule.direction" style="width:100px">
-                <el-option label="请求" value="request" />
-                <el-option label="响应" value="response" />
-              </el-select>
-              <el-select v-model="rule.action" style="width:88px">
-                <el-option label="设置" value="set" />
-                <el-option label="删除" value="remove" />
-              </el-select>
-              <el-input v-model="rule.name" placeholder="Header 名称，如 X-Real-User" style="flex:1" />
-              <el-input v-model="rule.value" :disabled="rule.action === 'remove'"
-                placeholder="值，可用 {username}/{ip}/{roles}" style="flex:1.4" />
-              <el-button :icon="Delete" circle @click="form.headerRules.splice(i, 1)" />
+        <template v-if="!isPublic">
+          <el-divider content-position="left">
+            安全增强
+            <HelpTip content="对通过网关访问的页面追加防护：水印用于溯源，脱敏用于隐藏敏感数据。均按需开启，对应用本身无侵入。" />
+          </el-divider>
+          <el-form-item label="网页水印">
+            <el-switch v-model="form.watermarkEnabled" />
+            <span class="text-muted" style="margin-left:10px">页面叠加账号+IP+时间水印，防范截图外传</span>
+          </el-form-item>
+          <el-form-item label="数据脱敏">
+            <el-switch v-model="form.maskSensitive" />
+            <span class="text-muted" style="margin-left:10px">自动脱敏页面中的身份证、手机号、银行卡</span>
+          </el-form-item>
+
+          <el-divider content-position="left">
+            单点登录 · 表单代填
+            <HelpTip content="针对不支持标准 SSO 协议的老系统：用户打开应用时，网关自动把账号密码填入其登录框，实现无感登录。" />
+          </el-divider>
+          <el-form-item label="启用SSO代填">
+            <el-switch v-model="form.ssoEnabled" />
+            <span class="text-muted" style="margin-left:10px">对无标准协议的老系统，自动填入账号密码</span>
+          </el-form-item>
+          <template v-if="form.ssoEnabled">
+            <el-form-item label="用户名输入框">
+              <el-input v-model="form.ssoUserField" placeholder="如 username（input 的 name 或 id）" />
+            </el-form-item>
+            <el-form-item label="密码输入框">
+              <el-input v-model="form.ssoPassField" placeholder="如 password；留空则自动定位第一个 password 输入框" />
+            </el-form-item>
+            <el-form-item label="代填账号">
+              <el-input v-model="form.ssoUsername" placeholder="后端系统登录账号（留空则用门户账号）" />
+            </el-form-item>
+            <el-form-item label="代填密码">
+              <el-input v-model="form.ssoPassword" type="password" show-password
+                :placeholder="form.ssoPasswordSet ? '已配置，留空表示不修改' : '后端系统登录密码'" />
+            </el-form-item>
+            <el-form-item label="自动提交">
+              <el-switch v-model="form.ssoAutoSubmit" />
+              <span class="text-muted" style="margin-left:10px">填入后自动提交登录表单</span>
+            </el-form-item>
+          </template>
+
+          <el-divider content-position="left">
+            代理增强
+            <HelpTip content="高级转发配置：内层代理用于经正向代理访问目标；Header 规则用于增删转发时的请求/响应头。普通场景无需配置。" />
+          </el-divider>
+          <el-form-item label="内层代理">
+            <el-input v-model="form.upstreamProxy" placeholder="选填，如 http://proxy.internal:3128" />
+            <div class="text-muted" style="line-height:1.4;margin-top:4px">
+              内网应用需经正向代理才能访问时填写；支持 HTTP/HTTPS 代理与 Basic 认证（http://user:pass@host:port）
             </div>
-            <el-tooltip content="新增一条 Header 改写规则，按顺序执行" placement="top">
-              <el-button :icon="Plus" @click="addHeaderRule">添加规则</el-button>
-            </el-tooltip>
-            <div class="text-muted" style="line-height:1.4;margin-top:6px">
-              禁止修改 Host / Content-Length / Connection / Set-Cookie 等逐跳 Header；规则按添加顺序执行。
+          </el-form-item>
+          <el-form-item label="Header 规则">
+            <div style="width:100%">
+              <div v-for="(rule, i) in form.headerRules" :key="i" class="header-rule">
+                <el-select v-model="rule.direction" style="width:100px">
+                  <el-option label="请求" value="request" />
+                  <el-option label="响应" value="response" />
+                </el-select>
+                <el-select v-model="rule.action" style="width:88px">
+                  <el-option label="设置" value="set" />
+                  <el-option label="删除" value="remove" />
+                </el-select>
+                <el-input v-model="rule.name" placeholder="Header 名称，如 X-Real-User" style="flex:1" />
+                <el-input v-model="rule.value" :disabled="rule.action === 'remove'"
+                  placeholder="值，可用 {username}/{ip}/{roles}" style="flex:1.4" />
+                <el-button :icon="Delete" circle @click="form.headerRules.splice(i, 1)" />
+              </div>
+              <el-tooltip content="新增一条 Header 改写规则，按顺序执行" placement="top">
+                <el-button :icon="Plus" @click="addHeaderRule">添加规则</el-button>
+              </el-tooltip>
+              <div class="text-muted" style="line-height:1.4;margin-top:6px">
+                禁止修改 Host / Content-Length / Connection / Set-Cookie 等逐跳 Header；规则按添加顺序执行。
+              </div>
             </div>
-          </div>
-        </el-form-item>
+          </el-form-item>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
@@ -311,13 +380,18 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, watch, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Refresh, Delete, Connection, Right, QuestionFilled, Search } from '@element-plus/icons-vue';
 import { api } from '../../api';
 import { ICON_NAMES, iconKind, iconUrl, iconComponent } from '../../icon';
-import { openAppUrl } from '../../desktop';
+import { openAppUrl, openExternalUrl } from '../../desktop';
 import HelpTip from '../../components/HelpTip.vue';
+
+const route = useRoute();
+// 同一组件复用：/admin/apps 管理内网（代理）应用，/admin/public-apps 管理公网（直达）应用
+const isPublic = computed(() => route.name === 'admin-public-apps');
 
 const apps = ref([]);
 const categories = ref([]);
@@ -351,14 +425,31 @@ const filteredGrantUsers = computed(() => {
     (u.username || '').toLowerCase().includes(q) || (u.realName || '').toLowerCase().includes(q));
 });
 const defaultForm = {
-  id: 0, name: '', categoryId: 0, targetUrl: '', pathPrefix: '', icon: '', description: '',
+  id: 0, appType: 'proxy', name: '', categoryId: 0, publicUrl: '', targetUrl: '', pathPrefix: '', icon: '', description: '',
   timeoutMs: 30000, passCookie: true, skipTlsVerify: false, enabled: true,
   watermarkEnabled: false, maskSensitive: false,
   ssoEnabled: false, ssoUserField: '', ssoPassField: '', ssoUsername: '',
   ssoPassword: '', ssoPasswordSet: false, ssoAutoSubmit: true,
   upstreamProxy: '', headerRules: [],
+  domains: '', bypassPaths: [],
 };
+const BYPASS_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD'];
 const form = reactive({ ...defaultForm });
+
+// 与后端 normalizePublicUrl 保持一致：仅允许 http/https，且不能内嵌账号密码或控制字符
+const publicPreview = computed(() => {
+  const raw = String(form.publicUrl || '').trim();
+  if (!raw) return '（请先填写公网地址）';
+  try {
+    const u = new URL(raw);
+    if (!['http:', 'https:'].includes(u.protocol)) return '（仅支持 http:// 或 https:// 地址）';
+    if (u.username || u.password) return '（地址中不能包含账号或密码）';
+    return u.href;
+  } catch {
+    return '（公网地址格式不合法）';
+  }
+});
+const publicPreviewInvalid = computed(() => publicPreview.value.startsWith('（'));
 
 // 与后端 normalizeBackend 保持一致：后端地址自带路径时以其为准，避免与前缀叠加
 const targetPreview = computed(() => {
@@ -387,7 +478,10 @@ const targetPreviewInvalid = computed(() => targetPreview.value.startsWith('（'
 async function load() {
   loading.value = true;
   try {
-    const [appData, catData] = await Promise.all([api.admin.apps(), api.admin.categories()]);
+    const [appData, catData] = await Promise.all([
+      api.admin.apps(isPublic.value ? 'public' : 'proxy'),
+      api.admin.categories(),
+    ]);
     apps.value = appData.apps;
     categories.value = catData.categories || [];
     categoryMap.value = Object.fromEntries(categories.value.map((c) => [c.id, c.name]));
@@ -396,14 +490,17 @@ async function load() {
 
 function create() {
   editing.value = false;
-  Object.assign(form, { ...defaultForm, headerRules: [] });
+  Object.assign(form, { ...defaultForm, appType: isPublic.value ? 'public' : 'proxy', headerRules: [], bypassPaths: [] });
   dialog.value = true;
 }
 function edit(row) {
   editing.value = true;
   Object.assign(form, {
     ...defaultForm,
-    id: row.id, name: row.name, categoryId: row.category_id || 0, targetUrl: row.target_url, pathPrefix: row.path_prefix,
+    appType: row.app_type || row.appType || (isPublic.value ? 'public' : 'proxy'),
+    id: row.id, name: row.name, categoryId: row.category_id || 0,
+    publicUrl: row.public_url || row.publicUrl || '',
+    targetUrl: row.target_url || '', pathPrefix: row.path_prefix || '',
     icon: row.icon || '', description: row.description, timeoutMs: row.timeout_ms,
     passCookie: Boolean(row.pass_cookie), skipTlsVerify: Boolean(row.skip_tls_verify), enabled: Boolean(row.enabled),
     watermarkEnabled: Boolean(row.watermark_enabled), maskSensitive: Boolean(row.mask_sensitive),
@@ -412,29 +509,68 @@ function edit(row) {
     ssoPassword: '', ssoPasswordSet: Boolean(row.ssoPasswordSet), ssoAutoSubmit: row.sso_auto_submit !== 0,
     upstreamProxy: row.upstream_proxy || '',
     headerRules: (row.header_rules || []).map((r) => ({ ...r })),
+    domains: row.domains || '',
+    bypassPaths: (row.bypassPaths || []).map((p) => ({
+      path: p.path || '',
+      methods: Array.isArray(p.methods) && p.methods.length ? [...p.methods] : ['GET', 'POST'],
+      ipWhitelist: p.ipWhitelist || '',
+      note: p.note || '',
+    })),
   });
   dialog.value = true;
 }
 function addHeaderRule() {
   form.headerRules.push({ direction: 'request', action: 'set', name: '', value: '' });
 }
+function addBypassPath() {
+  form.bypassPaths.push({ path: '', methods: ['GET', 'POST'], ipWhitelist: '', note: '' });
+}
 async function save() {
-  if (!form.name || !form.targetUrl) {
-    ElMessage.warning('请填写应用名称和后端地址');
+  const payload = isPublic.value
+    ? {
+      appType: 'public',
+      name: form.name, categoryId: form.categoryId || 0, icon: form.icon, description: form.description,
+      enabled: form.enabled, publicUrl: String(form.publicUrl || '').trim(),
+    }
+    : {
+      appType: 'proxy',
+      name: form.name, categoryId: form.categoryId || 0, targetUrl: form.targetUrl, pathPrefix: form.pathPrefix,
+      icon: form.icon, description: form.description, timeoutMs: form.timeoutMs,
+      passCookie: form.passCookie, skipTlsVerify: form.skipTlsVerify, enabled: form.enabled,
+      watermarkEnabled: form.watermarkEnabled, maskSensitive: form.maskSensitive,
+      ssoEnabled: form.ssoEnabled, ssoUserField: form.ssoUserField,
+      ssoPassField: form.ssoPassField, ssoUsername: form.ssoUsername,
+      ssoAutoSubmit: form.ssoAutoSubmit,
+      upstreamProxy: form.upstreamProxy,
+      headerRules: form.headerRules.filter((r) => r.name),
+      domains: form.domains,
+      bypassPaths: form.bypassPaths
+        .filter((p) => p.path && String(p.path).trim())
+        .map((p) => ({
+          path: String(p.path).trim(),
+          methods: (p.methods && p.methods.length) ? p.methods : ['GET', 'POST'],
+          ipWhitelist: String(p.ipWhitelist || '').trim(),
+          note: String(p.note || '').trim(),
+        })),
+    };
+  if (!form.name) {
+    ElMessage.warning('请填写应用名称');
     return;
   }
-  const payload = {
-    name: form.name, categoryId: form.categoryId || 0, targetUrl: form.targetUrl, pathPrefix: form.pathPrefix,
-    icon: form.icon, description: form.description, timeoutMs: form.timeoutMs,
-    passCookie: form.passCookie, skipTlsVerify: form.skipTlsVerify, enabled: form.enabled,
-    watermarkEnabled: form.watermarkEnabled, maskSensitive: form.maskSensitive,
-    ssoEnabled: form.ssoEnabled, ssoUserField: form.ssoUserField,
-    ssoPassField: form.ssoPassField, ssoUsername: form.ssoUsername,
-    ssoAutoSubmit: form.ssoAutoSubmit,
-    upstreamProxy: form.upstreamProxy,
-    headerRules: form.headerRules.filter((r) => r.name),
-  };
-  if (form.ssoPassword) payload.ssoPassword = form.ssoPassword;
+  if (isPublic.value) {
+    if (!payload.publicUrl) {
+      ElMessage.warning('请填写公网地址');
+      return;
+    }
+    if (publicPreviewInvalid.value) {
+      ElMessage.warning('公网地址必须以 http:// 或 https:// 开头，且不能包含账号密码');
+      return;
+    }
+  } else if (!form.targetUrl) {
+    ElMessage.warning('请填写后端地址');
+    return;
+  }
+  if (!isPublic.value && form.ssoPassword) payload.ssoPassword = form.ssoPassword;
   try {
     const data = editing.value
       ? await api.admin.updateApp(form.id, payload)
@@ -449,7 +585,9 @@ async function save() {
       ).catch(() => {});
     } else if (!editing.value) {
       ElMessage.success({
-        message: '应用已创建。点列表中的「分配用户」即可授权账号访问。',
+        message: isPublic.value
+          ? '公网应用已创建。点列表中的「分配用户」或「分配分组」即可授权访问。'
+          : '应用已创建。点列表中的「分配用户」即可授权账号访问。',
         duration: 4000,
       });
     } else {
@@ -472,6 +610,10 @@ async function check(row) {
 
 async function openApp(row) {
   try {
+    if ((row.app_type || row.appType) === 'public' || row.public_url || row.publicUrl) {
+      await openExternalUrl(row.public_url || row.publicUrl);
+      return;
+    }
     await openAppUrl(row.id, row.name);
   } catch (err) {
     ElMessage.error(err?.message || '打开应用失败，请检查服务状态');
@@ -575,6 +717,9 @@ function showSupportGuide() {
     { dangerouslyUseHTMLString: true, confirmButtonText: '知道了', width: '560px' },
   ).catch(() => {});
 }
+
+// 路由切换（内网应用 <-> 公网应用）时重新加载对应类型列表，避免显示另一类数据
+watch(isPublic, () => { apps.value = []; load(); });
 
 onMounted(load);
 </script>

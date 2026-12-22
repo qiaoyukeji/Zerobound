@@ -109,13 +109,13 @@
                 <el-input v-model="form.portalTitle" maxlength="40" show-word-limit placeholder="默认：应用门户" />
               </el-form-item>
               <el-form-item label="门户副标题">
-                <el-input v-model="form.portalSubtitle" maxlength="120" show-word-limit placeholder="默认：您可访问以下已授权的内网应用，点击卡片将在新窗口打开" />
+                <el-input v-model="form.portalSubtitle" maxlength="120" show-word-limit placeholder="默认：您可访问以下已授权的内网与公网应用，点击卡片打开" />
               </el-form-item>
               <el-form-item label="公告区标题">
                 <el-input v-model="form.portalNoticeTitle" maxlength="20" show-word-limit placeholder="默认：通知公告" />
               </el-form-item>
               <el-form-item label="应用区标题">
-                <el-input v-model="form.portalAppsTitle" maxlength="20" show-word-limit placeholder="默认：内网应用" />
+                <el-input v-model="form.portalAppsTitle" maxlength="20" show-word-limit placeholder="默认：应用中心" />
               </el-form-item>
               <el-form-item label="门户页脚说明">
                 <el-input v-model="form.portalFooterText" maxlength="120" show-word-limit placeholder="选填，如「XX集团信息中心 · 服务电话 0000-0000000」；仅在门户页脚显示" />

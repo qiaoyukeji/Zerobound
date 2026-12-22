@@ -292,6 +292,16 @@ CREATE TABLE IF NOT EXISTS user_group_apps (
   FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_user_group_apps_app ON user_group_apps(app_id);
+
+-- 域名模式跨域会话扇出：一次性短时效票据（登录后依次在各绑定域名写入本地会话 Cookie）
+CREATE TABLE IF NOT EXISTS sso_tickets (
+  token TEXT PRIMARY KEY,
+  session_token TEXT NOT NULL,
+  remaining TEXT NOT NULL DEFAULT '[]',
+  next_path TEXT NOT NULL DEFAULT '/',
+  origin TEXT NOT NULL DEFAULT '',
+  expires_at INTEGER NOT NULL
+);
 `);
 
 // 幂等加列：兼容已有数据库（ALTER TABLE ADD COLUMN 在列已存在时会报错）
@@ -337,6 +347,13 @@ addColumnIfMissing('apps', 'headers_json', "TEXT NOT NULL DEFAULT ''");
 addColumnIfMissing('apps', 'upstream_proxy', "TEXT NOT NULL DEFAULT ''");
 // 应用分类：0 表示"未分类"，兼容存量应用
 addColumnIfMissing('apps', 'category_id', 'INTEGER NOT NULL DEFAULT 0');
+// 应用类型：proxy=经网关反向代理的内网应用（默认），public=仅在门户展示并直接跳转的公网应用（不代理）
+addColumnIfMissing('apps', 'app_type', "TEXT NOT NULL DEFAULT 'proxy'");
+// 公网应用直达地址（完整 http/https URL，仅 app_type='public' 使用）
+addColumnIfMissing('apps', 'public_url', "TEXT NOT NULL DEFAULT ''");
+// 域名模式：应用可绑定的接入域名（逗号分隔，小写、不含协议/端口/路径）与匿名回调路径白名单（JSON 数组）
+addColumnIfMissing('apps', 'domains', "TEXT NOT NULL DEFAULT ''");
+addColumnIfMissing('apps', 'bypass_paths', "TEXT NOT NULL DEFAULT '[]'");
 
 // 迁移：旧版本允许把带路径/hash 的完整 URL 填入 target_url，且 path_prefix 可能重复，
 // 导致代理把两段路径叠加而白屏。启动时统一规范化为「origin + 单一基础路径」。
@@ -396,9 +413,9 @@ const defaultSettings = {
   // 门户文案自定义（后台「系统设置 → 门户文案」维护；留空回退默认文案/站点名称）
   portal_brand_name: '',
   portal_title: '应用门户',
-  portal_subtitle: '您可访问以下已授权的内网应用，点击卡片将在新窗口打开',
+  portal_subtitle: '您可访问以下已授权的内网与公网应用，点击卡片打开',
   portal_notice_title: '通知公告',
-  portal_apps_title: '内网应用',
+  portal_apps_title: '应用中心',
   portal_footer_text: '',
   // 服务监听：绑定 IP 与端口（后台「系统设置 → 服务访问」可修改；环境变量 HOST/PORT 优先并锁定）
   // 桌面客户端默认仅监听本机回环 127.0.0.1:18080，避免防火墙弹窗与暴露到局域网
@@ -408,6 +425,16 @@ const defaultSettings = {
 
 const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
 for (const [key, value] of Object.entries(defaultSettings)) insertSetting.run(key, value);
+
+// 老库升级：门户文案默认值中的「仅内网应用」表述更新为「内网与公网应用」（仅当仍是旧默认值，不覆盖管理员自定义）
+try {
+  db.prepare("UPDATE settings SET value = ? WHERE key = 'portal_subtitle' AND value = ?")
+    .run('您可访问以下已授权的内网与公网应用，点击卡片打开', '您可访问以下已授权的内网应用，点击卡片将在新窗口打开');
+  db.prepare("UPDATE settings SET value = ? WHERE key = 'portal_apps_title' AND value = ?")
+    .run('应用中心', '内网应用');
+} catch (err) {
+  console.error(`[migrate] 门户默认文案更新失败: ${err.message}`);
+}
 
 const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get().n;
 if (userCount === 0) {

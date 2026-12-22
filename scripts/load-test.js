@@ -236,11 +236,20 @@ async function runLoginBurst(port, pid, users) {
   await sleep(30);
 
   const startedAt = Date.now();
-  const results = await Promise.all(users.map((u) => {
+  const results = await Promise.all(users.map((u, i) => {
     const body = Buffer.from(JSON.stringify({ username: u.username, password: USER_PASSWORD }));
+    // 每个并发请求使用独立来源 IP（服务端 TRUST_PROXY=1），避免登录接口 60 次/分钟/IP 的
+    // 基础限流把并发密码校验场景全部 429，从而测得真实的 scrypt 并发处理能力。
+    // 限流护栏本身由 tests/security-audit-test.js 专项验证。
+    const octet3 = Math.floor(i / 250) + 1;
+    const octet4 = (i % 250) + 1;
     return timedRequest(false, {
       port, method: 'POST', path: '/api/login',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': body.length }, body, timeout: 60000,
+      headers: {
+        'Content-Type': 'application/json', 'Content-Length': body.length,
+        'X-Forwarded-For': `10.77.${octet3}.${octet4}`,
+      },
+      body, timeout: 60000,
     });
   }));
   const wallMs = Date.now() - startedAt;
@@ -250,20 +259,23 @@ async function runLoginBurst(port, pid, users) {
   const after = sampleProcess(pid);
 
   let okCount = 0;
+  let rateLimited = 0;
   const latencies = [];
   for (const r of results) {
     latencies.push(r.ms);
     if (r.status === 200 && r.sample.includes('"ok":true')) okCount += 1;
+    else if (r.status === 429) rateLimited += 1;
   }
   const lat = summarizeLatencies(latencies);
   const probe = summarizeLatencies(probeLatencies);
   return {
-    name: '登录突发（并发密码校验）',
+    name: '登录突发（并发密码校验，独立来源 IP）',
     concurrency: users.length,
     wallMs,
     total: results.length,
     ok: okCount,
-    errors: results.length - okCount,
+    rateLimited,
+    errors: results.length - okCount - rateLimited,
     rps: round(results.length / (wallMs / 1000)),
     ...lat,
     probeCount: probeLatencies.length,
@@ -302,6 +314,7 @@ async function main() {
       CAPTCHA_MINUTES: '5',
       FILE_LOG_ENABLED: '0',
       LOG_LEVEL: 'error',
+      TRUST_PROXY: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -453,7 +466,7 @@ async function main() {
   ]);
   rows.push([
     burst.name, burst.concurrency, burst.total, burst.rps, burst.p50, burst.p95, burst.p99,
-    `${burst.errors} 失败`, `${burst.rssBeforeMB}→${burst.rssAfterMB}`, burst.cpuPercent ?? '-',
+    `${burst.errors} 失败${burst.rateLimited ? ` / ${burst.rateLimited} 限流` : ''}`, `${burst.rssBeforeMB}→${burst.rssAfterMB}`, burst.cpuPercent ?? '-',
   ]);
   console.log('\n========== 压测结果 ==========');
   console.log(header.join('\t'));

@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 被测版本 | v2.4.0（2026-12-18 体验与性能优化后；v2.5.0 / v2.6.0 未改动服务端请求处理与压测路径，结论沿用；Android 客户端仅作为远程浏览器壳访问服务端，不改变服务端性能特性） |
+| 被测版本 | v2.4.0（2026-12-18 体验与性能优化后；v2.5.0 / v2.6.x 未改动服务端请求处理与压测路径，结论沿用；Android 客户端仅作为远程浏览器壳访问服务端，不改变服务端性能特性）；2026-12-22 在 v2.7.0 代码基线上复测（25 并发 / 8 秒 / 40 用户 / 20 应用），结果见 [`testing/TEST-REPORT-2026-12-22.md`](testing/TEST-REPORT-2026-12-22.md) 与 [`testing/perf-result-2026-12-22.json`](testing/perf-result-2026-12-22.json)：门户 2,352.7 RPS、代理 560.0 RPS、混合 1,267.7 RPS、登录突发 60/60 成功、错误率 0% |
 | 压测脚本 | [`scripts/load-test.js`](../scripts/load-test.js)（`npm run loadtest`） |
 | 原始结果 | [`performance-result.json`](performance-result.json)（并发 30）、[`performance-result-high.json`](performance-result-high.json)（并发 100） |
 | 结论 | 隔离环境单进程服务在 30 并发下零错误；CPU 单核跑满后吞吐饱和、延迟线性增长但无卡死；登录并发已改异步校验，不再阻塞其他请求 |

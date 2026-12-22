@@ -11,8 +11,8 @@
  * 覆盖页面：
  *   /login、/portal、/profile、/change-password
  *   /admin、/admin/users、/admin/groups、/admin/roles、/admin/apps、
- *   /admin/categories、/admin/announcements、/admin/logs、/admin/policies、
- *   /admin/alerts、/admin/settings
+ *   /admin/public-apps、/admin/categories、/admin/announcements、/admin/logs、
+ *   /admin/policies、/admin/alerts、/admin/settings
  *
  * 判定标准（全部满足才算 PAGE PASS）：
  *   1. 关键选择器存在且页面正文非空（> 20 字符）；
@@ -315,6 +315,7 @@ const PAGES = [
   { path: '/admin/groups', selector: '.page-title', expect: '账号分组', label: '后台 · 账号分组' },
   { path: '/admin/roles', selector: '.el-table, .empty-state, .el-empty', expect: '角色权限', label: '后台 · 角色权限' },
   { path: '/admin/apps', selector: '.el-table, .empty-state, .el-empty', expect: '内网应用', label: '后台 · 内网应用' },
+  { path: '/admin/public-apps', selector: '.el-table, .empty-state, .el-empty', expect: '公网应用', label: '后台 · 公网应用' },
   { path: '/admin/categories', selector: '.page-title', expect: '应用分类', label: '后台 · 应用分类' },
   { path: '/admin/announcements', selector: '.page-title', expect: '通知公告', label: '后台 · 通知公告' },
   { path: '/admin/logs', selector: '.page-title', expect: '日志审计', label: '后台 · 日志审计' },
@@ -387,6 +388,10 @@ async function main() {
       name: '冒烟测试应用', icon: 'Monitor', description: 'UI smoke 演示应用',
       categoryId: cat.id, targetUrl: 'http://127.0.0.1:9', pathPrefix: '/ui-smoke',
       timeoutMs: 5000, passCookie: true, skipTlsVerify: false, enabled: true,
+    });
+    await client.request('POST', '/api/admin/apps', {
+      name: '冒烟公网应用', appType: 'public', icon: 'Link', description: 'UI smoke 公网直达应用',
+      categoryId: cat.id, publicUrl: 'https://www.example.com/', enabled: true,
     });
     const cookiePair = client.getCookie();
     const cookieValue = cookiePair.slice(cookiePair.indexOf('=') + 1);

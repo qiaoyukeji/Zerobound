@@ -1,6 +1,8 @@
 # Android 客户端（ZeroBound Android）
 
-> 适用版本：`v2.6.0` 起 ｜ 产物：`dist-android/ZeroBound-Android-<版本>.apk` ｜ 源码：`android/`
+> 适用版本：`v2.6.0` 起（当前源码 `v2.7.1`；本机已构建 `dist-android/ZeroBound-Android-2.7.1.apk`，versionName `2.7.1` / versionCode `20701`）｜ 产物：`dist-android/ZeroBound-Android-<版本>.apk` ｜ 源码：`android/`
+>
+> 客户端的日常登录与门户操作见 [`USER-MANUAL.md`](USER-MANUAL.md) §3.1–3.2 与 §5.10。
 
 Android 客户端是「远程服务端地址 + 系统 WebView 壳」的轻量客户端：安装后填入 ZeroBound 服务端对外可访问的地址（如 `http://192.168.1.20:8080` 或 `https://vpn.example.com`），校验连通后即进入服务端登录页，登录、门户、打开应用、管理后台全部复用服务端现有 Web 前端与会话，Android 端不内置 Node 服务端。
 

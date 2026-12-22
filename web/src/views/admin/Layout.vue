@@ -140,6 +140,7 @@ const navGroups = [
     title: '应用与内容',
     items: [
       { path: '/admin/apps', label: '内网应用', icon: 'Grid', hint: '登记内网 Web 应用、代理地址与安全增强，并分配授权' },
+      { path: '/admin/public-apps', label: '公网应用', icon: 'Link', hint: '登记公网 Web 应用，在门户统一展示并授权直接跳转（不经过网关代理）' },
       { path: '/admin/categories', label: '应用分类', icon: 'Files', hint: '维护门户应用分组展示的分类与排序' },
       { path: '/admin/announcements', label: '通知公告', icon: 'Memo', hint: '逐条发布、置顶或删除门户通知公告' },
     ],
@@ -166,6 +167,7 @@ const crumb = computed(() => ({
   '/admin/groups': '账号分组',
   '/admin/roles': '角色权限',
   '/admin/apps': '内网应用',
+  '/admin/public-apps': '公网应用',
   '/admin/categories': '应用分类',
   '/admin/announcements': '通知公告',
   '/admin/logs': '日志审计',

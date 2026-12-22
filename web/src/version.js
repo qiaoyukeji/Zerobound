@@ -33,9 +33,9 @@ export const LICENSE_NAME = 'Apache-2.0';
 /** 隐私政策公网地址（与商店材料、README 保持一致） */
 export const PRIVACY_URL = 'https://github.com/qiaoyukeji/Zerobound/blob/main/docs/PRIVACY.md';
 
-export const VERSION = '2.6.1';
+export const VERSION = '2.7.1';
 export const EDITION = '企业增强版';
-export const BUILD_DATE = '2026-12-19';
+export const BUILD_DATE = '2026-12-22';
 
 export const VERSION_LABEL = `v${VERSION}`;
 /** 简短标签：用于左上角品牌旁 */

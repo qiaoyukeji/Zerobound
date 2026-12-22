@@ -35,6 +35,7 @@ const routes = [
       { path: 'groups', name: 'admin-groups', component: () => import('./views/admin/Groups.vue') },
       { path: 'roles', name: 'admin-roles', component: () => import('./views/admin/Roles.vue') },
       { path: 'apps', name: 'admin-apps', component: () => import('./views/admin/Apps.vue') },
+      { path: 'public-apps', name: 'admin-public-apps', component: () => import('./views/admin/PublicApps.vue') },
       { path: 'categories', name: 'admin-categories', component: () => import('./views/admin/Categories.vue') },
       { path: 'announcements', name: 'admin-announcements', component: () => import('./views/admin/Announcements.vue') },
       { path: 'logs', name: 'admin-logs', component: () => import('./views/admin/Logs.vue') },

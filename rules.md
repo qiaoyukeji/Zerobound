@@ -12,6 +12,14 @@
 - **文档命名统一**：规则文件统一命名为 `rules.md`（仓库根目录），一眼可识别用途；其余文档固定命名——规格 `docs/SPEC.md`、变更日志 `CHANGELOG.md`、待办 `docs/internal/TODO.md`、记忆 `docs/internal/MEMORY.md`，不另起别名或改名。
 - **先文档后代码**：凡新增功能、改变方案、调整验收标准，必须先更新 `docs/SPEC.md` 再改代码；纯缺陷修复或措辞类小改可先改代码，收尾时补齐 CHANGELOG / TODO / MEMORY。
 - **验收标准驱动**：任务开始前必须明确「怎么算完成」。需求在 SPEC 中有编号与可观察的验收标准；没有验收标准的任务不准开工，不确定就问，不要替用户拍板。
+- **需求确认先行**：收到用户开发需求后，须先复述需求并给出精简选项确认范围与边界，用户确认同意后再开始编写代码（流程见 §0.1）。
+
+### 0.1 需求受理流程（开发需求必走）
+
+1. **自然语言复述**：先用自然语言复述理解到的需求——目标是什么、涉及哪些模块 / 页面 / 接口、关键行为与预期结果、明确的「做什么 / 不做什么」；若需求较长或含多个子项，按条目逐项复述并编号，请用户确认理解一致。
+2. **精简询问选项**：提供少量、清晰的选项（每个问题 2–4 个互斥选项；可组合时注明多选；推荐项放首位并标注「推荐」），说明各选项的范围与影响，引导用户收敛范围、明确边界（例如：改动深度、兼容性要求、是否连带测试/文档/发版、优先级与排期、验收口径、不纳入本次的内容）。避免开放式追问，一次聚焦最关键的 1–4 个决策点。
+3. **确认后再写代码**：待用户确认同意（或明确选定选项、答复澄清问题）后，再按「先文档后代码」开始修改代码、测试与文档；用户未确认前不得改代码，也不得擅自扩大范围。
+4. **例外**：用户已明确指出且无歧义的单点小修（如错别字、明确指定的某行文案/数值修改），仍须至少复述需求；涉及新增功能、行为变更、跨模块改动或多方案取舍时，必须完成上述 3 步。
 
 ---
 
@@ -20,19 +28,19 @@
 | 项 | 内容 |
 |---|---|
 | 产品 | 零界零信任WebVPN（ZeroBound）——应用级零信任访问网关 + Windows 桌面客户端 + Android 客户端 |
-| 当前版本 | `2.6.1`（2026-12-19，Apache-2.0，版权人 qiaoyukeji.cn） |
+| 当前版本 | `2.7.1`（2026-12-22，Apache-2.0，版权人 qiaoyukeji.cn） |
 | 后端 | `server/`：Node.js 22 + Express 4 + http-proxy-middleware 3 + SQLite（18 表 / 15 模块 / 约 80 API） |
 | 前端 | `web/`：Vue 3 + Vite 6 + Element Plus + TDesign（含桌面自绘标题栏、门户、管理后台） |
 | 桌面端 | `src-tauri/`：Tauri v2（Rust 启动器 + Node sidecar + 托盘 / 单实例 / 无边框标题栏） |
 | Android 端 | `android/`：纯 Java + 系统 WebView 壳（无 AndroidX / 三方依赖）；`scripts/build-android.js` 构建并校验 |
-| 发行物 | `dist-portable/` 绿色版（目录 / zip）、单文件自解压 EXE（Windows 2.5.0 产物，待下次桌面构建升 2.6.1）、`dist-msix/ZeroBound-2.5.0-x64.msix`、`dist-android/ZeroBound-Android-2.6.1.apk`（均不入库） |
-| 测试入口 | `cd server && npm test`（12 组套件 / 334 条断言）；`npm run test:ui`（界面冒烟测试，15 个页面）；`npm run test:mobile`（360×640 / 390×844 / 430×932 手机视口走查管理后台 11 页 + 6 个弹窗）；`npm run build:android`（Android 构建 + 交付校验） |
+| 发行物 | `dist-portable/` 绿色版（目录 / zip）、单文件自解压 EXE、`dist-msix/` MSIX、`dist-android/` APK（均不入库）；本机现有产物已按 2.7.1 重建（2026-12-22：NSIS 28.1 MB、绿色版 zip 42.5 MB、单文件 EXE 40.5 MB、MSIX 43.8 MB、APK 66 KB） |
+| 测试入口 | `cd server && npm test`（17 组套件 / 681 条断言）；`npm run test:ui`（界面冒烟测试，16 个页面）；`npm run test:mobile`（360×640 / 390×844 / 430×932 手机视口走查管理后台 12 页 + 弹窗）；`npm run build:android`（Android 构建 + 交付校验） |
 | 商店材料 | `store/SUBMISSION.md`、`store/screenshots/`（`npm run screenshots` 可重生成） |
 | 隐私政策 | `docs/PRIVACY.md`（公网地址见 README） |
 | 任务跟踪 | TAPD 项目「零界ZeroBound」（workspace_id `61090059`）；需求 / 缺陷状态变化时同步 |
 | 规则文件 | 本文件 `rules.md`（项目专用文档维护与协作规则，替代通用 rules 模板） |
 
-**文档地图**：`README.md`（产品介绍 / 快速开始）｜ `docs/SPEC.md`（需求规格与验收标准）｜ `docs/PRD.md`（产品需求背景）｜ `docs/ARCHITECTURE.md`（架构与实现原理）｜ `docs/DEPLOY.md`（部署与运维）｜ `docs/TAURI-DESKTOP.md`（桌面端构建）｜ `docs/ANDROID.md`（Android 客户端构建与使用）｜ `docs/PROXY-SUPPORT.md`（代理能力矩阵）｜ `docs/PRIVACY.md`（隐私政策）｜ `store/SUBMISSION.md`（商店提交）｜ `CHANGELOG.md`（变更日志）｜ `docs/internal/TODO.md`（内部待办，不导出）｜ `docs/internal/MEMORY.md`（内部记忆文档，不导出）。
+**文档地图**：`README.md`（产品介绍 / 快速开始）｜ `docs/USER-MANUAL.md`（软件操作使用手册：日常使用、操作流程、第三方配合与示例）｜ `docs/SPEC.md`（需求规格与验收标准）｜ `docs/PRD.md`（产品需求背景）｜ `docs/ARCHITECTURE.md`（架构与实现原理）｜ `docs/DEPLOY.md`（部署与运维）｜ `docs/TAURI-DESKTOP.md`（桌面端构建）｜ `docs/ANDROID.md`（Android 客户端构建与使用）｜ `docs/PROXY-SUPPORT.md`（代理能力矩阵）｜ `docs/PRIVACY.md`（隐私政策）｜ `docs/testing/`（测试报告与压测原始结果）｜ `store/SUBMISSION.md`（商店提交）｜ `CHANGELOG.md`（变更日志）｜ `docs/internal/TODO.md`（内部待办，不导出）｜ `docs/internal/MEMORY.md`（内部记忆文档，不导出）。
 
 ---
 
@@ -63,7 +71,7 @@
 | 公开主库（开源发布） | `github` → GitHub `qiaoyukeji/Zerobound` | 对外发布主站；商店隐私政策、README 等链接指向 GitHub |
 | 公开镜像 | `origin` → Gitee `qiaoyukeji/Zerobound` | 国内公开镜像，与 GitHub 接收同一份导出的快照 |
 
-> 历史说明：v2.4.0 及之前的提交已直接存在于 GitHub / Gitee，**不重写、不删除**；自本规则启用起，新的开发提交先入 Codeup，公开库只通过 `scripts/export-public.ps1` 导出快照更新。
+> 历史说明：v2.4.0 及之前的提交已直接存在于 GitHub / Gitee，**不重写、不删除**；自本规则启用起，新的开发提交先入 Codeup，公开库只通过 `scripts/export-public.ps1` 导出快照更新（v2.7.1 起按优化版本导出）。
 
 ### 3.2 提交规范（私有主库 / 本地）
 
@@ -85,8 +93,8 @@
   4. **不 force-push、不改写任何已发布历史，不向已有公开标签重新推送**；公开库的修改只能回到私有库进行，禁止从公开库回写私有库。
 - **公开快照过滤清单**（由 `scripts/export-public.ps1` 落实，变更时同步更新脚本与本节）：
   - 必须剔除：`docs/internal/**`（含 TODO.md、MEMORY.md 等内部文档）、`.workbuddy/**`、`*.miora`、`msix.identity.json`、`.env` / `.env.*`（`.env.example` 除外）、证书私钥与签名材料（`*.pem` / `*.key` / `*.p12` / `*.pfx` / `*.jks` / `*.keystore` / `android/keystore.properties` / `certs/` / `ssl/` / `tls/`）、运行时数据（`*.db` / `*.log` / `server/data/`）、构建产物与依赖（`node_modules/` / `dist-*/` / `android/app/build/` / `android/.gradle/` / `android/local.properties` / `src-tauri/target/` / `src-tauri/resources/` / `scripts/sfx-launcher.exe` / `scripts/sfx-launcher.pdb`）、`store/screenshots/_work/`、`*.tmp`。
-  - 公开库必备：`README.md`、`LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`、`CHANGELOG.md`、`docs/SPEC.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DEPLOY.md`、`docs/PRIVACY.md`、`docs/TAURI-DESKTOP.md`、`docs/ANDROID.md`、`docs/PROXY-SUPPORT.md`、`store/SUBMISSION.md`、`store/screenshots/`、源码（含 `android/` 客户端源码，不含签名材料）、`rules.md`。
-- 发布前核对：版本号六处同步（见 §10）、CHANGELOG 新条目、导出脚本过滤清单、商店材料中的版本与隐私政策链接、TAPD 需求/缺陷状态。
+  - 公开库必备：`README.md`、`LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`、`CHANGELOG.md`、`docs/USER-MANUAL.md`、`docs/SPEC.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DEPLOY.md`、`docs/PRIVACY.md`、`docs/TAURI-DESKTOP.md`、`docs/ANDROID.md`、`docs/PROXY-SUPPORT.md`、`store/SUBMISSION.md`、`store/screenshots/`、源码（含 `android/` 客户端源码，不含签名材料）、`rules.md`。
+- 发布前核对：版本号六处同步（见 §10）、CHANGELOG 新条目、导出脚本过滤清单、商店材料中的版本与隐私政策链接、TAPD 需求/缺陷状态、`docs/USER-MANUAL.md` 中的菜单名 / 字段 / 默认值是否与当前实现一致。
 
 ---
 
@@ -139,7 +147,7 @@
 ## 7. 收尾检查（每轮工作结束前必做）
 
 1. **文档同步**：确认以下文件与本次改动一致——`docs/SPEC.md`（需求/方案/验收是否变化）、`CHANGELOG.md`（本轮用户可见变更）、`docs/internal/TODO.md`（状态重排）、`docs/internal/MEMORY.md`（追加本轮全过程记录）、按需更新 `README.md` / 相关 `docs/*.md`；确认版本号是否需升级（六处，见 §10）。
-2. **验证**：代码/测试/依赖变更必须运行 `cd server && npm test`（12 组套件 / 334 条断言全绿）与 `npm run test:ui`（界面冒烟测试全绿）；纯文档变更做一致性检查（路径、版本号、链接、示例是否过期）。
+2. **验证**：代码/测试/依赖变更必须运行 `cd server && npm test`（17 组套件 / 681 条断言全绿）与 `npm run test:ui`（界面冒烟测试全绿）；纯文档变更做一致性检查（路径、版本号、链接、示例是否过期）。
 3. **提交自查**：`git status` 与 `git diff` 逐项确认；所有变更已按 Conventional Commits 提交；没有误把敏感文件、构建产物、运行时数据加入暂存区。
 4. **文档与代码一致**：本次改动是否有未写入 SPEC 的行为变化、未写入 CHANGELOG 的用户可见变化、未登记 TAPD 的需求/缺陷状态变化。
 5. **不擅自推送**：除用户明确要求或执行公开发布流程外，不 push 到任何远端；发布只走 §3.3 导出脚本。
@@ -165,6 +173,7 @@
 
 ## 9. 提示词速查（一次性任务用）
 
+- **需求受理（每次开发需求先做）**：先用自然语言复述需求确认理解一致 → 给出精简询问选项收敛范围、明确边界 → 用户确认同意后再开始写代码（详见 §0.1）；未确认前不改代码。
 - **访谈生成 / 更新 SPEC**：先读 `docs/PRD.md`、`docs/SPEC.md` 与相关代码，再采访我直到能写出完整规格；问清方案选项、代价、边界情况、风险；写入 `docs/SPEC.md` 并输出验收标准与测试计划。
 - **从 git 历史生成 changelog**：整理 `v<上版本>..HEAD` 的提交为 Keep a Changelog 新条目：六类分组、链接提交、用户视角、破坏性变更在前并附迁移说明。
 - **一轮收尾**：更新 `docs/SPEC.md`（如有需求/方案变化）→ `CHANGELOG.md`（本轮用户可见变更）→ `docs/internal/TODO.md`（状态重排）→ `docs/internal/MEMORY.md`（追加全过程记录）→ 按需更新 README/其他文档 → 运行 `cd server && npm test`（如涉及代码）→ `git commit`（Conventional Commits）。
@@ -177,7 +186,7 @@
 
 - **版本号六处同步**：`package.json`、`server/package.json`、`web/package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`web/src/version.js`；Android 客户端在构建时读取根 `package.json` 的 `version` 生成 `versionName`（`versionCode = major*10000 + minor*100 + patch`）；MSIX 使用四段 `X.Y.Z.0`（本地 `msix.identity.json` 的 `version` 若已固定旧值须一并改为 `X.Y.Z.0`），重新执行 `npm run build:msix`。
 - **依赖变更**后执行 `npm run notices` 重新生成 `THIRD-PARTY-NOTICES.md` 并提交；发行包必须随附 `LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md`。
-- **测试命令**：`cd server && npm test`（12 组套件顺序执行、临时数据库，不污染运行时数据）；界面相关改动还需 `npm run test:ui`（临时数据库 + 无头浏览器逐页冒烟，15 页全 PASS）并重新 `npm run screenshots` 核对商店截图；管理后台布局 / 移动端适配改动另需 `npm run test:mobile`（3 个手机视口 × 11 个后台页面 + 6 个新增弹窗）；Android 改动执行 `npm run build:android`（自动校验包名 / 版本 / 权限 / 禁止备份 / 内嵌页面 / 签名）。
+- **测试命令**：`cd server && npm test`（17 组套件 / 681 条断言顺序执行、临时数据库，不污染运行时数据）；界面相关改动还需 `npm run test:ui`（临时数据库 + 无头浏览器逐页冒烟，16 页全部 PASS）并重新 `npm run screenshots` 核对商店截图；管理后台布局 / 移动端适配改动另需 `npm run test:mobile`（3 个手机视口 × 12 个后台页面与弹窗，36 项全部 PASS）；Android 改动执行 `npm run build:android`（自动校验包名 / 版本 / 权限 / 禁止备份 / 内嵌页面 / 签名）。
 - **安全基线**：不得在文档、示例、提交中写入真实密钥、证书、商店身份凭据；`msix.identity.json` 仅本地保存（模板 `msix.identity.example.json` 入库）；`docs/PRIVACY.md` 与商店隐私政策链接需保持一致并公网可达。
 - **品牌与交付形态表述**：面向用户统一使用完整名称「零界零信任WebVPN」；当前交付形态为「服务端部署 + 桌面客户端（内置本地后端）一体化」，另提供 Android 客户端（填写服务端对外地址 + 系统 WebView 壳，不内置服务端），发行物为绿色版 / 单文件 EXE / MSIX / Android APK；桌面端尚未拆分为独立的服务端版 / 客户端版产品，Windows 双模式单包属未来规划（暂不实施）。
 - **命名规范**：规则文件统一为根目录 `rules.md`；文档类型保持固定文件名（`SPEC.md` / `CHANGELOG.md` / `TODO.md` / `MEMORY.md`），引用时使用现行名称，不保留旧名 `AGENTS.md` 的路径引用（历史提交说明与记忆文档除外）。

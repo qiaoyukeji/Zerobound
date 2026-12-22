@@ -5,7 +5,7 @@
  * 移动端管理后台走查（npm run test:mobile）
  * ------------------------------------------------------------------
  * 目标：在手机视口（360×640 / 390×844 / 430×932，DPR 2，mobile 模式）下
- * 逐页打开管理后台全部 11 个页面，验证「不遮挡、不裁切」：
+ * 逐页打开管理后台全部 12 个页面，验证「不遮挡、不裁切」：
  *   1. 页面整体无横向溢出；内容区铺满视口且关键容器不出界；
  *   2. 侧栏默认收起在屏幕外（抽屉），点击顶栏按钮展开（带遮罩），
  *      点击遮罩 / 菜单项后收起；
@@ -305,6 +305,7 @@ const PAGES = [
   { path: '/admin/groups', selector: '.page-title', expect: '账号分组', label: '账号分组', dialogButton: '新增顶层分组' },
   { path: '/admin/roles', selector: '.page-title', expect: '角色权限', label: '角色权限', dialogButton: '新增角色' },
   { path: '/admin/apps', selector: '.page-title', expect: '内网应用', label: '内网应用', dialogButton: '新增应用' },
+  { path: '/admin/public-apps', selector: '.page-title', expect: '公网应用', label: '公网应用', dialogButton: '新增公网应用' },
   { path: '/admin/categories', selector: '.page-title', expect: '应用分类', label: '应用分类' },
   { path: '/admin/announcements', selector: '.page-title', expect: '通知公告', label: '通知公告', dialogButton: '发布公告' },
   { path: '/admin/logs', selector: '.page-title', expect: '日志审计', label: '日志审计' },
@@ -465,6 +466,10 @@ async function main() {
       name: '财务报销平台', icon: 'Money', description: '移动端走查演示应用二',
       categoryId: cat.id, targetUrl: 'http://127.0.0.1:9', pathPrefix: '/audit-fin',
       timeoutMs: 5000, passCookie: true, skipTlsVerify: false, enabled: true,
+    }));
+    await seed(() => client.request('POST', '/api/admin/apps', {
+      name: '企业官网', appType: 'public', icon: 'Link', description: '移动端走查演示公网应用',
+      categoryId: cat.id, publicUrl: 'https://www.example.com/', enabled: true,
     }));
     await seed(() => client.request('POST', '/api/admin/users', {
       username: 'audit.user1', password: 'Audit@2026#User', realName: '走查用户一',

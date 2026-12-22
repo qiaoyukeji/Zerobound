@@ -21,7 +21,7 @@ const { db, getSetting, nowSec } = require('./db');
 const config = require('./config');
 const { escapeHtml, getClientIp, decryptSecret } = require('./util');
 const { getSessionUser, hasAppPermission, getUserRoles, logAccess } = require('./auth');
-const { evaluate } = require('./policy');
+const { evaluate, ipInWhitelist } = require('./policy');
 const alert = require('./alert');
 const { createUpstreamAgent } = require('./proxy-agent');
 const { logger } = require('./logger');
@@ -236,15 +236,101 @@ h2{font-size:20px;margin:0 0 12px}p{color:#606266;line-height:1.7;font-size:14px
   res.status(status).type('html').set('Cache-Control', 'no-store').send(html);
 }
 
-function createProxyHandler() {
+/** 按 Host 查找域名模式下已绑定且启用的代理应用 */
+function appByHost(req) {
+  const host = String(req.headers.host || '').trim().toLowerCase().replace(/:\d+$/, '');
+  if (!host) return null;
+  const rows = db.prepare("SELECT * FROM apps WHERE enabled = 1 AND app_type = 'proxy' AND domains != ''").all();
+  for (const row of rows) {
+    const list = String(row.domains || '').split(',').map((s) => s.trim().toLowerCase());
+    if (list.includes(host)) return row;
+  }
+  return null;
+}
+
+/** 解析应用的匿名回调路径白名单（JSON） */
+function parseBypassPaths(raw) {
+  try {
+    const arr = JSON.parse(String(raw || '[]'));
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * 归一化匿名回调请求路径：循环解码后拒绝点段（. / ..）、反斜杠与控制字符。
+ * 防止 `/cb/../private`、`/cb/%2e%2e/private` 这类路径穿越绕过白名单前缀，
+ * 被上游 Web 框架归一化为白名单之外的真实路径。
+ */
+function canonicalBypassPath(rawPath) {
+  let s = String(rawPath || '/');
+  for (let i = 0; i < 3; i += 1) {
+    let dec;
+    try { dec = decodeURIComponent(s); } catch { return null; }
+    if (dec === s) break;
+    s = dec;
+  }
+  if (!s.startsWith('/') || /[\0\r\n\\]/.test(s)) return null;
+  const segs = s.split('/');
+  if (segs.some((seg) => seg === '.' || seg === '..')) return null;
+  return s;
+}
+
+/** 匿名回调路径匹配：精确路径或以 /* 结尾的前缀 + 请求方法 + 可选来源 IP 白名单 */
+function matchBypass(appRow, method, reqPath, ip) {
+  const rules = parseBypassPaths(appRow.bypass_paths);
+  const m = String(method || '').toUpperCase();
+  const p = canonicalBypassPath(reqPath);
+  if (!p) return null;
+  for (const rule of rules) {
+    if (!rule || !rule.path) continue;
+    const methods = Array.isArray(rule.methods) ? rule.methods.map((x) => String(x).toUpperCase()) : ['GET', 'POST'];
+    if (!methods.includes(m)) continue;
+    const rulePath = String(rule.path);
+    let hit = false;
+    if (rulePath.endsWith('/*')) {
+      const base = rulePath.slice(0, -2);
+      hit = p === base || p.startsWith(base + '/');
+    } else {
+      hit = p === rulePath;
+    }
+    if (!hit) continue;
+    if (rule.ipWhitelist && !ipInWhitelist(ip, rule.ipWhitelist)) continue;
+    return rule;
+  }
+  return null;
+}
+
+// 匿名回调 / 预检请求的轻量固定窗口限流（单进程内存计数，重启即清空）
+const rateBuckets = new Map();
+function allowAnonymousRate(key, limit, windowMs = 60000) {
+  const now = Date.now();
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) if (v.resetAt <= now) rateBuckets.delete(k);
+  }
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= limit) return false;
+  bucket.count += 1;
+  return true;
+}
+
+function createProxyHandler(options = {}) {
+  const defaultDomainMode = options.mode === 'domain';
   const cache = new Map();
 
-  function middlewareFor(app) {
+  function middlewareFor(app, domainMode = defaultDomainMode) {
     // 缓存键包含全部影响代理行为的字段：避免同一秒内连续保存时 updated_at 相同导致命中旧配置
-    const key = [app.id, app.updated_at, app.target_url, app.path_prefix, app.timeout_ms,
-      app.skip_tls_verify, app.headers_json, app.upstream_proxy].join('|');
+    const key = [
+      domainMode ? 'D' : 'P', app.id, app.updated_at, app.target_url, app.path_prefix, app.timeout_ms,
+      app.skip_tls_verify, app.headers_json, app.upstream_proxy,
+    ].join('|');
     if (cache.has(key)) return cache.get(key);
-    const base = proxyBase(app.id);
+    const base = domainMode ? '' : proxyBase(app.id);
     const headerRules = parseHeaderRules(app.headers_json);
     const upstreamAgent = createUpstreamAgent(app.upstream_proxy);
     let target;
@@ -255,6 +341,12 @@ function createProxyHandler() {
     }
 
     const intercept = responseInterceptor(async (responseBuffer, proxyRes, req, res) => {
+      // 域名模式：应用以原域名/根路径呈现，原样透传上游 Location、Set-Cookie（含 Domain）与 HTML，
+      // 保证 A 原有 CORS、Cookie 域与写死的根路径地址不受影响；仅应用自定义响应 Header 规则。
+      if (domainMode) {
+        applyHeaderRules(res, headerRules, 'response', req);
+        return responseBuffer;
+      }
       const targetOrigin = target.origin;
       if (proxyRes.headers.location) {
         res.setHeader('Location', rewriteLocation(proxyRes.headers.location, targetOrigin, base));
@@ -306,15 +398,20 @@ function createProxyHandler() {
     const middleware = createProxyMiddleware({
       target: target.origin,
       ...(upstreamAgent ? { agent: upstreamAgent } : {}),
-      changeOrigin: true,
-      selfHandleResponse: true,
+      // 域名模式保留原始 Host（B 按自身域名生成链接/校验 Host）；路径模式改写为后端 Host
+      changeOrigin: !domainMode,
+      // 域名模式不使用 responseInterceptor（它会剥离 Set-Cookie 的 Domain 并缓存响应体），
+      // 直接在 proxyRes 事件追加响应 Header 规则，原样透传上游响应头与正文。
+      ...(domainMode ? {} : { selfHandleResponse: true }),
       secure: !app.skip_tls_verify,
       ws: true,
-      pathRewrite: (p) => {
-        if (p === mwPrefix) return rewriteTarget;
-        if (p.startsWith(mwPrefix + '/')) return rewriteTarget.replace(/\/$/, '') + p.slice(mwPrefix.length);
-        return p;
-      },
+      ...(domainMode ? {} : {
+        pathRewrite: (p) => {
+          if (p === mwPrefix) return rewriteTarget;
+          if (p.startsWith(mwPrefix + '/')) return rewriteTarget.replace(/\/$/, '') + p.slice(mwPrefix.length);
+          return p;
+        },
+      }),
       proxyTimeout: app.timeout_ms || 30000,
       timeout: app.timeout_ms || 30000,
       on: {
@@ -324,7 +421,9 @@ function createProxyHandler() {
           // 否则自定义 Agent（内层代理隧道）场景下可能遇到 headers 已发送错误。
           fixRequestBody(proxyReq, req);
         },
-        proxyRes: (proxyRes, req, res) => intercept(proxyRes, req, res),
+        proxyRes: domainMode
+          ? (proxyRes, req, res) => { applyHeaderRules(res, headerRules, 'response', req); }
+          : (proxyRes, req, res) => intercept(proxyRes, req, res),
         error: (err, req, res) => {
           const timeout = err && (err.code === 'ETIMEDOUT' || /timeout/i.test(err.message || ''));
           if (!res.headersSent) {
@@ -339,67 +438,41 @@ function createProxyHandler() {
     return middleware;
   }
 
-  function proxyHandler(req, res, next) {
-    const started = Date.now();
-    const match = req.path.match(/^\/(\d+)(?:\/(.*))?$/);
-    const appId = match ? Number(match[1]) : 0;
-    const appRow = stmtEnabledApp.get(appId);
-    const user = getSessionUser(req);
-    const detail = match && match[2] ? '/' + match[2] : '/';
+  function logDeny(req, appRow, user, detail, ip, started, status) {
+    logAccess({
+      userId: user ? user.id : 0, username: user ? user.username : '',
+      appId: appRow.id, appName: appRow.name, method: req.method,
+      path: detail.slice(0, 900), ip, status, durationMs: Date.now() - started,
+    });
+  }
 
-    if (!appRow) return sendErrorPage(res, 404, '应用不存在或已下线', '该应用不存在，或已被管理员下线。');
-    if (!user) return res.redirect(302, '/login?redirect=' + encodeURIComponent(req.originalUrl));
-    // 强制 MFA 但未完成绑定的受限会话：必须先到个人中心完成绑定，不能访问任何内网应用
-    if (user.mfa_required) {
-      logAccess({ userId: user.id, username: user.username, appId, appName: appRow.name,
-        method: req.method, path: detail.slice(0, 900), ip: getClientIp(req, config.trustProxy), status: 403, durationMs: Date.now() - started });
-      return sendErrorPage(res, 403, '需要完成双因素认证绑定',
-        '您的账号要求启用双因素认证，请先前往个人中心完成 MFA 绑定后再访问应用。');
-    }
-    if (!hasAppPermission(user.id, appId)) {
-      logAccess({ userId: user.id, username: user.username, appId, appName: appRow.name,
-        method: req.method, path: detail.slice(0, 900), ip: getClientIp(req, config.trustProxy), status: 403, durationMs: Date.now() - started });
-      return sendErrorPage(res, 403, '无权访问该应用', '您的账号未被授权访问此应用，请联系管理员。');
-    }
-
-    // 二期：策略引擎（时段/IP/主体/URL 路径）
-    const ip = getClientIp(req, config.trustProxy);
-    const roleRows = getUserRoles(user.id);
-    const roleIds = roleRows.map((r) => r.id);
-    req.ztRoles = roleRows.map((r) => r.name);
-    const decision = evaluate({ userId: user.id, roleIds, appId, ip });
-    if (!decision.allowed) {
-      logAccess({ userId: user.id, username: user.username, appId, appName: appRow.name,
-        method: req.method, path: detail.slice(0, 900), ip, status: 403, durationMs: Date.now() - started });
-      alert.raise({ type: 'policy_denied', severity: 'warning', title: '应用访问被策略拒绝',
-        detail: `${user.username} 访问 ${appRow.name} 被策略「${decision.reason}」拒绝`,
-        username: user.username, ip, appId, appName: appRow.name });
-      return sendErrorPage(res, 403, '访问被策略限制', `当前时间或来源 IP 不允许访问该应用：${decision.reason}`);
-    }
-    if (decision.action === 'require_mfa' && !user.totp_enabled) {
-      return sendErrorPage(res, 403, '需要二次验证', '该应用要求启用双因素认证后才能访问，请先在个人中心完成 MFA 绑定。');
-    }
-
-    // 二期：高频访问告警
-    alert.checkHighFrequency(user, appId, appRow.name, ip);
-
-    const middleware = middlewareFor(appRow);
+  /** 把已通过鉴权（或匿名豁免/预检）的请求转发给上游应用 */
+  function forward(req, res, appRow, detail, domainMode, started, opts = {}) {
+    const ip = opts.ip || getClientIp(req, config.trustProxy);
+    const user = opts.user || null;
+    const bypassRule = opts.bypass || null;
+    const middleware = middlewareFor(appRow, domainMode);
     if (!middleware) return sendErrorPage(res, 502, '应用配置错误', '该应用后端地址配置不合法，请联系管理员。');
 
     res.on('finish', () => {
       logAccess({
-        userId: user.id, username: user.username, appId, appName: appRow.name,
-        method: req.method, path: (detail + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')).slice(0, 900),
+        userId: user ? user.id : 0,
+        username: user
+          ? user.username
+          : (bypassRule ? `（匿名回调${bypassRule.note ? '：' + bypassRule.note : ''}）` : '（匿名预检）'),
+        appId: appRow.id, appName: appRow.name,
+        method: req.method,
+        path: (detail + (req.url.includes('?') ? '?' + req.url.split('?')[1] : '')).slice(0, 900),
         ip, status: res.statusCode, durationMs: Date.now() - started,
       });
     });
 
     req.ztApp = appRow;
-    req.ztUser = user;
+    if (user) req.ztUser = user;
+    if (opts.roles) req.ztRoles = opts.roles;
 
     // 上游请求头：标准转发头 → Cookie 过滤 → 管理员自定义规则（可覆盖标准头）
-    const realIp = getClientIp(req, config.trustProxy);
-    if (realIp) req.headers['x-forwarded-for'] = realIp;
+    if (ip) req.headers['x-forwarded-for'] = ip;
     req.headers['x-forwarded-proto'] = publicScheme(req);
     const incomingCookie = String(req.headers.cookie || '');
     delete req.headers.cookie;
@@ -417,13 +490,101 @@ function createProxyHandler() {
     });
   }
 
+  /** 标准逐请求鉴权：会话 → 应用类型 → MFA 受限会话 → 应用授权 → 访问策略 */
+  function authorizeAndForward(req, res, appRow, detail, domainMode, started) {
+    const user = getSessionUser(req);
+    const ip = getClientIp(req, config.trustProxy);
+    const appId = appRow.id;
+    if (!user) return res.redirect(302, '/login?redirect=' + encodeURIComponent(req.originalUrl));
+    // 公网应用仅在门户展示并直接跳转，不经过网关代理
+    if ((appRow.app_type || 'proxy') !== 'proxy') {
+      return sendErrorPage(res, 403, '公网应用不经过网关代理', '该应用为公网应用，请从应用门户直接打开。');
+    }
+    // 强制 MFA 但未完成绑定的受限会话：必须先到个人中心完成绑定，不能访问任何内网应用
+    if (user.mfa_required) {
+      logDeny(req, appRow, user, detail, ip, started, 403);
+      return sendErrorPage(res, 403, '需要完成双因素认证绑定',
+        '您的账号要求启用双因素认证，请先前往个人中心完成 MFA 绑定后再访问应用。');
+    }
+    if (!hasAppPermission(user.id, appId)) {
+      logDeny(req, appRow, user, detail, ip, started, 403);
+      return sendErrorPage(res, 403, '无权访问该应用', '您的账号未被授权访问此应用，请联系管理员。');
+    }
+
+    // 二期：策略引擎（时段/IP/主体/URL 路径）
+    const roleRows = getUserRoles(user.id);
+    const roleIds = roleRows.map((r) => r.id);
+    const roleNames = roleRows.map((r) => r.name);
+    req.ztRoles = roleNames;
+    const decision = evaluate({ userId: user.id, roleIds, appId, ip });
+    if (!decision.allowed) {
+      logDeny(req, appRow, user, detail, ip, started, 403);
+      alert.raise({ type: 'policy_denied', severity: 'warning', title: '应用访问被策略拒绝',
+        detail: `${user.username} 访问 ${appRow.name} 被策略「${decision.reason}」拒绝`,
+        username: user.username, ip, appId, appName: appRow.name });
+      return sendErrorPage(res, 403, '访问被策略限制', `当前时间或来源 IP 不允许访问该应用：${decision.reason}`);
+    }
+    if (decision.action === 'require_mfa' && !user.totp_enabled) {
+      return sendErrorPage(res, 403, '需要二次验证', '该应用要求启用双因素认证后才能访问，请先在个人中心完成 MFA 绑定。');
+    }
+
+    // 二期：高频访问告警
+    alert.checkHighFrequency(user, appId, appRow.name, ip);
+    return forward(req, res, appRow, detail, domainMode, started, { user, ip, roles: roleNames });
+  }
+
+  /** 路径模式：/p/:id/*（超时、未登录、无权限等均返回错误页或跳转登录） */
+  function proxyHandler(req, res, next) {
+    const started = Date.now();
+    const match = req.path.match(/^\/(\d+)(?:\/(.*))?$/);
+    const appId = match ? Number(match[1]) : 0;
+    const appRow = stmtEnabledApp.get(appId);
+    const detail = match && match[2] ? '/' + match[2] : '/';
+    if (!appRow) return sendErrorPage(res, 404, '应用不存在或已下线', '该应用不存在，或已被管理员下线。');
+    if ((appRow.app_type || 'proxy') !== 'proxy') {
+      return sendErrorPage(res, 403, '公网应用不经过网关代理', '该应用为公网应用，请从应用门户直接打开。');
+    }
+    return authorizeAndForward(req, res, appRow, detail, false, started);
+  }
+
+  /**
+   * 域名模式：按请求 Host 匹配绑定域名的应用，保留原路径与原 Host 转发。
+   * - 网关自身路径（登录页/改密页/API/SSO/健康检查）交给后续路由；
+   * - OPTIONS 预检匿名放行（浏览器跨域预检不带 Cookie）；
+   * - 匿名回调路径白名单命中后免会话转发（带限流、请求体上限与审计标记）；
+   * - 其余请求走标准逐请求鉴权，未登录 302 到当前域名下的 /login。
+   */
+  function domainHandler(req, res, next) {
+    const appRow = appByHost(req);
+    if (!appRow) return next();
+    if (req.path === '/login' || req.path === '/change-password' || req.path === '/healthz'
+      || req.path.startsWith('/__zb/')) return next();
+    const started = Date.now();
+    const detail = req.path || '/';
+    const ip = getClientIp(req, config.trustProxy);
+    if (req.method === 'OPTIONS') {
+      if (!allowAnonymousRate(`pre:${ip}`, 240)) return sendErrorPage(res, 429, '请求过于频繁', '跨域预检请求过于频繁，请稍后再试。');
+      return forward(req, res, appRow, detail, true, started, { ip });
+    }
+    const bypass = matchBypass(appRow, req.method, detail, ip);
+    if (bypass) {
+      if (!allowAnonymousRate(`byp:${appRow.id}:${ip}`, 120)) return sendErrorPage(res, 429, '请求过于频繁', '回调请求过于频繁，请稍后再试。');
+      const len = Number(req.headers['content-length'] || 0);
+      if (Number.isFinite(len) && len > 1024 * 1024) return sendErrorPage(res, 413, '请求体过大', '回调请求体超过 1 MB 限制。');
+      return forward(req, res, appRow, detail, true, started, { ip, bypass });
+    }
+    return authorizeAndForward(req, res, appRow, detail, true, started);
+  }
+
   // 暴露中间件获取器，供 WebSocket upgrade 复用同一份（带鉴权配置）的代理中间件
-  proxyHandler.getMiddleware = middlewareFor;
-  return proxyHandler;
+  proxyHandler.getMiddleware = (app) => middlewareFor(app, false);
+  proxyHandler.getDomainMiddleware = (app) => middlewareFor(app, true);
+  proxyHandler.getAppByHost = appByHost;
+  return defaultDomainMode ? domainHandler : proxyHandler;
 }
 
 /** WebSocket 升级处理：解析 cookie → 鉴权 → 策略校验 → 交给对应应用的代理中间件 */
-function createUpgradeHandler(proxyHandler) {
+function createUpgradeHandler(proxyHandler, domainProxy) {
   const cookieName = config.cookieName;
   const escaped = cookieName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const cookieRe = new RegExp('(?:^|;\\s*)' + escaped + '=([^;]+)');
@@ -431,10 +592,18 @@ function createUpgradeHandler(proxyHandler) {
     let pathname = '';
     try { pathname = new URL(req.url || '/', 'http://localhost').pathname; } catch { socket.destroy(); return; }
     const match = pathname.match(/^\/p\/(\d+)(?:\/(.*))?$/);
-    if (!match) { socket.destroy(); return; }
-    const appId = Number(match[1]);
-    const appRow = stmtEnabledApp.get(appId);
+    // 域名模式 WebSocket：按 Host 匹配绑定应用（保留原始路径与 Host）
+    let appRow = null;
+    let domainMode = false;
+    if (match) {
+      appRow = stmtEnabledApp.get(Number(match[1]));
+    } else if (domainProxy && typeof domainProxy.getAppByHost === 'function') {
+      appRow = domainProxy.getAppByHost(req);
+      domainMode = Boolean(appRow);
+    }
     if (!appRow) { socket.destroy(); return; }
+    if ((appRow.app_type || 'proxy') !== 'proxy') { socket.destroy(); return; }
+    const appId = appRow.id;
 
     const tokenMatch = String(req.headers.cookie || '').match(cookieRe);
     const token = tokenMatch ? decodeURIComponent(tokenMatch[1]) : '';
@@ -450,7 +619,7 @@ function createUpgradeHandler(proxyHandler) {
     // 与 HTTP 代理保持一致：策略要求二次验证但账号尚未绑定 MFA 时拒绝升级
     if (wsDecision.action === 'require_mfa' && !user.totp_enabled) { socket.destroy(); return; }
 
-    const mw = proxyHandler.getMiddleware(appRow);
+    const mw = domainMode ? domainProxy.getDomainMiddleware(appRow) : proxyHandler.getMiddleware(appRow);
     if (!mw || typeof mw.upgrade !== 'function') { socket.destroy(); return; }
     req.ztApp = appRow;
     req.ztUser = user;
@@ -465,7 +634,7 @@ function createUpgradeHandler(proxyHandler) {
       if (kept.length) req.headers.cookie = kept.join('; ');
     }
     applyRequestHeaderObjectRules(req.headers, parseHeaderRules(appRow.headers_json), req);
-    req.url = req.url.replace(proxyBase(appId), `/${appId}`);
+    if (!domainMode) req.url = req.url.replace(proxyBase(appId), `/${appId}`);
     mw.upgrade(req, socket, head);
   };
 }

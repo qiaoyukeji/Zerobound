@@ -1,8 +1,9 @@
 # 零界零信任WebVPN · Microsoft Store（微软商店）提交材料
 
-> 适用版本：v2.5.0（MSIX 四段版本 `2.5.0.0`）｜ 更新日期：2026-12-19
-> 上传包：`dist-msix/ZeroBound-2.5.0-x64.msix`
-> **说明**：项目当前版本为 `2.6.1`（移动端后台适配、Android 客户端与桌面端端口探测修复，见 [`CHANGELOG.md`](../CHANGELOG.md) 与 [`docs/ANDROID.md`](../docs/ANDROID.md)）；本目录的商店 MSIX 包与截图尚未重新生成，仍为 `2.5.0` 产物，待下一次 Windows 桌面构建升版后同步更新（`msix.identity.json` 的 `version` 已同步为 `2.6.1.0`）。Android 端暂未上架任何应用商店（APK 直接分发）。
+> 适用版本：v2.7.1（MSIX 四段版本 `2.7.1.0`）｜ 更新日期：2026-12-22
+> 上传包：`dist-msix/ZeroBound-2.7.1-x64.msix`
+> **v2.7.1 发版说明（2026-12-22）**：版本号已升级至 `v2.7.1`，MSIX 四段版本 `2.7.1.0`（见 `msix.identity.json`）。2026-12-22 已按 v2.7.1 重建全部发行物：`node scripts/build-desktop.js --no-install --portable` 产出 NSIS 安装包、绿色版目录 / zip 与单文件 EXE；`npm run build:msix` 产出 `dist-msix/ZeroBound-2.7.1-x64.msix`（43.8 MB，布局 `layout-2.7.1.0/`）；`npm run build:android` 产出 `dist-android/ZeroBound-Android-2.7.1.apk`（versionCode 20701）。v2.7.1 用户可见变化见 [`CHANGELOG.md`](../CHANGELOG.md)（首页介绍更新、底部按钮与窄屏顶栏修复）。
+> **说明**：`store/screenshots/` 仍为 2.5.0 时抓取的 6 张截图（页面样式未大变，可按需 `npm run screenshots` 重抓）。Android 端暂未上架任何应用商店（APK 直接分发）。
 > 本文件按 Partner Center「提交 → 各页面」顺序整理，标注「可直接复制」的段落可原样粘贴。
 
 ---
@@ -11,7 +12,7 @@
 
 | 项目 | 状态 | 说明 |
 |---|---|---|
-| MSIX 提交包 | ✅ 已完成 | `dist-msix/ZeroBound-2.5.0-x64.msix`，清单身份与 Partner Center 一致，无占位警告 |
+| MSIX 提交包 | ✅ 已完成 | `dist-msix/ZeroBound-2.7.1-x64.msix`，清单身份与 Partner Center 一致，无占位警告 |
 | 产品标识（Identity / Publisher） | ✅ 已完成 | 已写入本地 `msix.identity.json`（不入库），详见第 1 节 |
 | 商店列表文案 | ✅ 已完成 | 见第 2 节，可直接复制 |
 | 认证说明（中 / 英） | ✅ 已完成 | 见第 3 节，可直接复制 |
@@ -29,9 +30,9 @@
 
 | 项 | 值 |
 |---|---|
-| 文件 | `dist-msix/ZeroBound-2.5.0-x64.msix`（42.5 MB） |
+| 文件 | `dist-msix/ZeroBound-2.7.1-x64.msix`（43.8 MB） |
 | 架构 | x64 |
-| 版本 | `2.5.0.0` |
+| 版本 | `2.7.1.0` |
 | 签名 | 无需自签（微软认证通过后由 Store 重签） |
 | 最低系统 | Windows 10 1809（17763）x64 及以上 / Windows 11 |
 | 运行时依赖 | 随包内置 Node.js 运行时与 SQLite；WebView2 Runtime（Windows 11 及已更新 Windows 10 自带） |
@@ -47,7 +48,7 @@
 | Package Family Name（PFN） | `F5E5ADD0.WebVPN_cccrbn06xtbny` |
 | Package SID | `S-1-15-2-3857592621-1753747129-1876041375-3273069663-2578494343-3164227798-3948172576` |
 
-> 重新打包命令：`npm run build:msix`（读取根目录 `msix.identity.json`）。清单文件 `dist-msix/layout-2.5.0.0/AppxManifest.xml` 的 `Identity`、`DisplayName`、`PublisherDisplayName` 应与上表一致。
+> 重新打包命令：`npm run build:msix`（读取根目录 `msix.identity.json`）。清单文件 `dist-msix/layout-2.7.1.0/AppxManifest.xml` 的 `Identity`、`DisplayName`、`PublisherDisplayName` 应与上表一致。
 
 ---
 
@@ -352,22 +353,49 @@ Copyright 2026 qiaoyukeji.cn
 
 **中文**
 ```
-v2.5.0
-• 稳定性加固：新增全局渲染错误兜底页与首屏看门狗 / 分块重试，尽量避免页面空白或卡死；修复桌面端标题栏按钮、「打开应用」独立窗口与外部浏览器打开无响应的问题。
-• 门户与后台体验：通知公告支持逐条发布、编辑、删除与置顶；页面标题、按钮与菜单提供「?」解释提示；管理后台左侧导航按功能分组排布；门户名称与文案可由管理员在「系统设置 → 门户文案」自定义。
-• 账号分组：支持单位 / 部门 / 科室等多层嵌套分组，下级成员自动继承上级分组授权，并可按分组分配内网应用。
-• 性能优化：压测并优化高并发登录与多应用访问下的响应速度与内存占用。
-• 品牌与信息展示：展示英文名 ZeroBound 与标语，页面底部提供版权、开源许可、隐私政策、版本信息与当前页面 URL（可复制或浏览器打开）。
+v2.7.1
+• 首页介绍更新：重写产品介绍首屏与核心能力说明，更清楚展示零信任逐请求鉴权、路径 / 域名双模式接入、多因素认证、访问策略、数据防护与审计告警，并补充「两种接入方式，业务系统零改造」对比说明。
+• 界面修复：修复首页底部按钮在部分主题下文字不可见的问题，优化手机窄屏下的首页顶栏显示。
+• 稳定性与兼容性同步更新，建议升级到 v2.7.1。
 ```
 
 **English**
 ```
-v2.5.0
-- Stability hardening: a global render-error fallback page plus first-paint watchdog and chunk retry help prevent blank or frozen pages; fixed unresponsive title-bar controls, the Open App window and the open-in-browser action on desktop.
-- Portal and admin experience: announcements can be published, edited, deleted and pinned one by one; "?" help tips explain pages, buttons and menu items; the admin sidebar is grouped by function; portal name and wording can be customized under Settings.
-- Account groups: multi-level nested groups (company / department / section) with inherited app grants.
-- Performance: load-tested and optimized login and multi-app access under concurrency.
-- Branding and info: shows the English name ZeroBound and slogan; footers display copyright, open-source license, privacy policy, version and the current page URL (copy or open in browser).
+v2.7.1
+- Updated home page: redesigned the product introduction with a clearer overview of per-request zero-trust authorization, path/domain dual integration modes, MFA, access policies, data protection and audit alerts, plus a side-by-side comparison of the two integration modes.
+- UI fixes: fixed invisible button text in the home page call-to-action area on some themes and improved the header on narrow phone screens.
+- General stability improvements; upgrading to v2.7.1 is recommended.
+```
+
+**历史版本**
+```
+v2.7.0
+• 新增域名模式接入：内网应用可绑定原域名，网关按 Host 转发并保留原域名、路径与 Cookie / CORS 响应头，应用无需改造；登录后自动在各绑定域名同步会话，适合多系统互调。
+• 新增匿名回调路径：企业微信、钉钉、支付等第三方回调可免登录直达业务应用，支持指定请求方法与来源 IP，网关侧限流并记录审计。
+• 安全加固：登录、验证码等接口增加频率限制；匿名回调增加路径穿越防护与 1MB 请求体上限；修复非法 JSON 请求体导致的异常。
+• 体验与文档：管理后台内网应用新增「接入域名」与「匿名回调路径」配置；新增《软件操作使用手册》。
+```
+
+**English**
+```
+v2.7.0
+- Domain mode: bind one or more original domains to an intranet app; the gateway routes by Host and preserves the original host, path, cookies and CORS headers, so apps need no changes. Sessions are synchronized across bound domains after login.
+- Anonymous callback paths: allow third-party callbacks (WeCom, DingTalk, payments, etc.) to reach the app without login, with per-path HTTP methods and optional source IP allowlists, plus rate limiting and audit logging.
+- Security hardening: rate limits on login and captcha endpoints, path traversal protection and a 1 MB body limit for anonymous callbacks, and safer handling of malformed JSON bodies.
+- Admin UI now configures domains and callback paths per app; new user operation manual included.
+```
+
+```
+v2.6.1
+• 管理后台移动端适配：在窄屏窗口 / 手机浏览器打开管理后台时，侧栏改为可展开收起的抽屉，表格改为整体横向滚动不再遮挡内容，弹窗与表单随屏幕宽度自适应，表单标签改为上下排布。
+• 稳定性提升：桌面端修复端口被通配地址占用时切换端口仍冲突的问题；桌面壳忽略系统字体缩放，避免大字体下页面错位。
+```
+
+**English**
+```
+v2.6.1
+- Mobile-friendly admin: on narrow windows and phone browsers the sidebar becomes a slide-in drawer, tables scroll horizontally instead of being covered, dialogs and forms adapt to the viewport, and form labels stack above inputs.
+- Stability: fixed desktop port switching when the wildcard address is already occupied; the desktop shell ignores system font scaling to prevent misaligned pages.
 ```
 
 ---
@@ -375,7 +403,7 @@ v2.5.0
 ## 9. Partner Center 提交步骤
 
 1. **创建提交**：Partner Center → 应用与游戏 → 零界零信任WebVPN → 新提交（Products → New submission）。
-2. **包**：上传 `dist-msix/ZeroBound-2.5.0-x64.msix` → 等待验证通过（若提示身份不一致，核对是否为本地 `msix.identity.json` 重新打包的产物）。
+2. **包**：上传 `dist-msix/ZeroBound-2.7.1-x64.msix` → 等待验证通过（若提示身份不一致，核对是否为本地 `msix.identity.json` 重新打包的产物）。
 3. **商店列表**：按第 2 节逐项粘贴（简短描述、详细描述、新增功能、产品功能、关键词、版权、开发者、支持信息、隐私政策 URL、附加许可条款）。
 4. **年龄分级**：按第 4 节作答 IARC 问卷并保存。
 5. **定价与可用性**：免费；市场默认全部；发布计划立即。
@@ -392,7 +420,7 @@ v2.5.0
 | 清单身份与 Partner Center 不一致 | 确认 `msix.identity.json` 为真实值后 `npm run build:msix` 重打包再上传 |
 | 隐私政策链接无法访问 / 内容不符 | 确认仓库已公开且 `https://github.com/qiaoyukeji/Zerobound/blob/main/docs/PRIVACY.md` 可直接访问，内容与第 6 节行为声明一致 |
 | 审核员无法登录 | 认证说明中写明默认账号 `admin / Admin@123456` 与验证码步骤；说明首次启动需等待 1–3 秒 |
-| 应用启动后空白 / 报错 | 确认上传包由 `dist-msix/layout-2.5.0.0/` 经 `makeappx` 打包，`node-server.exe` 与 `resources/app` 完整 |
+| 应用启动后空白 / 报错 | 确认上传包由 `dist-msix/layout-2.7.1.0/` 经 `makeappx` 打包，`node-server.exe` 与 `resources/app` 完整 |
 | 截图数量不足 / 分辨率不符 | 使用 `store/screenshots/` 下 6 张 1920×1080 PNG；如页面有改动可 `npm run screenshots` 重新生成 |
 | 声明收集数据但隐私政策未覆盖 | 保持「不收集数据」声明，隐私政策中明确所有数据仅存本机 |
 | 「附加许可条款」与开源许可证冲突 | 已采用 Apache-2.0，务必填写 7.3 的声明文本（或 LICENSE 链接），不要留空 |
@@ -413,6 +441,9 @@ v2.5.0
 
 | 日期 | 内容 |
 |---|---|
+| 2026-12-22 | v2.7.1：版本号升级（六处同步 `2.7.1`、`msix.identity.json` 目标 `2.7.1.0`）；首页介绍内容更新（首屏、9 张能力卡、路径 / 域名双模式对比区、多端与流程文案）并修复底部按钮白底白字与窄屏顶栏；**已按 v2.7.1 重建全部发行物**：NSIS 安装包（28.1 MB）、绿色版目录 / zip（42.5 MB）、单文件 EXE（40.5 MB）、MSIX `dist-msix/ZeroBound-2.7.1-x64.msix`（43.8 MB，清单 `2.7.1.0`）、Android APK `ZeroBound-Android-2.7.1.apk`（versionCode 20701）；第 8 节更新为 v2.7.1 更新说明 |
+| 2026-12-22 | v2.7.0：版本号升级（六处同步 `2.7.0`、`buildDate` 2026-12-22、`msix.identity.json` 目标 `2.7.0.0`）；新增域名模式接入、跨域会话同步、匿名回调与登录限流；新增《软件操作使用手册》（`docs/USER-MANUAL.md`）与 2026-12-22 测试报告；**已按 v2.7.0 重建全部发行物**：NSIS 安装包（28.1 MB）、绿色版目录 / zip（42.5 MB）、单文件 EXE（40.5 MB）、MSIX `dist-msix/ZeroBound-2.7.0-x64.msix`（43.8 MB，清单 `2.7.0.0`）、Android APK `ZeroBound-Android-2.7.0.apk`（versionCode 20700）；第 8 节更新为 v2.7.0 更新说明 |
+| 2026-12-19 | v2.6.1 桌面端产物重建：`npm run build:desktop:fast -- --portable` + `npm run build:msix` 产出 NSIS 安装包（28.1 MB）、绿色版目录 / zip（42.5 MB）、单文件 EXE（40.5 MB）、MSIX `dist-msix/ZeroBound-2.6.1-x64.msix`（43.8 MB，清单 `2.6.1.0`）；第 8 节更新为 v2.6.1 更新说明 |
 | 2026-12-19 | v2.6.1：移动端管理后台适配（窄屏抽屉侧栏、表格横向滚动、弹窗 / 表单上下排布）、Android 客户端忽略系统字体缩放、桌面端端口探测避开通配地址占用、新增 `npm run test:mobile` 移动端走查；本商店 MSIX 包未改动，仍为 `2.5.0.0`（下次桌面构建随 `2.6.1` 重新生成） |
 | 2026-12-19 | v2.6.0：新增 Android 客户端（APK，填写服务端对外地址即可使用，`npm run build:android` 构建并校验）；本商店 MSIX 包未改动，仍为 `2.5.0.0`（下次桌面构建随 `2.6.0` 重新生成） |
 | 2026-12-19 | v2.5.0：稳定性加固（渲染错误兜底、首屏看门狗、界面冒烟测试）、桌面端远程页面 IPC 授权修复（标题栏 / 独立应用窗口 / 外部浏览器）、公告逐条管理与置顶、解释提示、账号分组多层嵌套授权、后台侧栏分组、门户文案自定义、当前页面 URL 与统一页脚、版本号与构建日期同步为 `2.5.0` / `2026-12-19`（MSIX `2.5.0.0`） |

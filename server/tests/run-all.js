@@ -13,11 +13,16 @@ const path = require('node:path');
 
 const SUITES = [
   'functional-test.js',
+  'full-functional-test.js',
   'first-login-test.js',
+  'qrcode-test.js',
+  'public-apps-test.js',
+  'domain-mode-test.js',
   'phase2-test.js',
   'proxy-enhance-test.js',
   'password-policy-test.js',
   'security-test.js',
+  'security-audit-test.js',
   'grant-path-test.js',
   'group-announcement-test.js',
   'https-test.js',

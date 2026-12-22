@@ -155,11 +155,13 @@
         <li>妥善保存恢复码（仅显示一次）</li>
       </ol>
       <div class="qr-wrap">
-        <div ref="qrEl" class="qr-code"></div>
+        <div class="qr-code">
+          <img v-if="qrUrl" :src="qrUrl" alt="双因素认证绑定二维码" width="190" height="190" />
+        </div>
         <div class="secret-box">
-          <div class="secret-label">手动输入密钥</div>
+          <div class="secret-label">手动输入密钥（无法扫码时使用）</div>
           <code>{{ setup.secret }}</code>
-          <el-button link size="small" @click="copySecret">复制</el-button>
+          <el-button link size="small" @click="copySecret">复制密钥</el-button>
         </div>
       </div>
       <el-input v-model="setup.code" maxlength="6" placeholder="输入 6 位验证码" class="otp-verify"
@@ -197,7 +199,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { User, Message } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -219,7 +221,7 @@ const setupLoading = ref(false);
 const mfa = reactive({ enabled: false, forceMfa: false, remaining: 0, devices: [] });
 const setupVisible = ref(false);
 const setup = reactive({ setupToken: '', secret: '', uri: '', code: '' });
-const qrEl = ref(null);
+const qrUrl = ref('');
 const recoveryVisible = ref(false);
 const recoveryCodes = ref([]);
 const disableVisible = ref(false);
@@ -274,11 +276,8 @@ async function startSetup() {
     setup.secret = data.secret;
     setup.uri = data.uri;
     setup.code = '';
+    qrUrl.value = api.mfaQrUrl(data.setupToken);
     setupVisible.value = true;
-    await nextTick();
-    if (qrEl.value) {
-      qrEl.value.innerHTML = `<img src="${api.mfaQrUrl(data.setupToken)}" alt="MFA 二维码" style="width:180px;height:180px;border-radius:8px" />`;
-    }
   } catch { /* ignore */ } finally {
     setupLoading.value = false;
   }
@@ -481,7 +480,11 @@ onMounted(load);
 .device-ip, .device-exp { white-space: nowrap; }
 .setup-steps { margin: 0 0 16px; padding-left: 20px; font-size: 13px; line-height: 1.9; color: var(--text-secondary, #6b7280); }
 .qr-wrap { display: flex; gap: 16px; align-items: center; margin-bottom: 16px; }
-.qr-code { flex: none; }
+.qr-code {
+  flex: none; width: 194px; height: 194px; padding: 2px; box-sizing: border-box;
+  display: grid; place-items: center; background: #fff; border: 1px solid var(--border, #e5e7eb); border-radius: 10px;
+}
+.qr-code img { display: block; width: 190px; height: 190px; }
 .secret-box { flex: 1; min-width: 0; }
 .secret-label { font-size: 12px; color: var(--text-secondary, #6b7280); margin-bottom: 4px; }
 .secret-box code { display: block; word-break: break-all; font-size: 13px; background: var(--bg-surface-2, #f3f4f6); padding: 8px; border-radius: 6px; }

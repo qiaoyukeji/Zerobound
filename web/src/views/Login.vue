@@ -201,10 +201,21 @@ function afterLogin(extra) {
     router.replace('/profile');
     return;
   }
+  // 域名模式：登录后需先完成跨域会话扇出（在各绑定域名写入本地会话 Cookie），再回到原目标
+  if (extra?.ssoSyncUrl) {
+    window.location.href = extra.ssoSyncUrl;
+    return;
+  }
   ElMessage.success('登录成功');
   const redirect = route.query.redirect;
   const safe = typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//');
   router.replace(safe ? redirect : '/portal');
+}
+
+/** 登录/二次验证请求统一携带回跳路径（域名模式下用于跨域会话同步完成后回到原目标） */
+function redirectQuery() {
+  const r = route.query.redirect;
+  return typeof r === 'string' && r.startsWith('/') && !r.startsWith('//') ? r : '';
 }
 
 async function submit() {
@@ -214,7 +225,7 @@ async function submit() {
   }
   loading.value = true;
   try {
-    const res = await api.login({ ...form, captchaId: captchaId.value, deviceId: deviceId() });
+    const res = await api.login({ ...form, captchaId: captchaId.value, deviceId: deviceId(), redirect: redirectQuery() });
     if (res.needMfa) {
       step.value = 'mfa';
       mfaToken.value = res.mfaToken;
@@ -248,7 +259,7 @@ async function verifyMfa() {
   }
   loading.value = true;
   try {
-    const payload = { mfaToken: mfaToken.value, code: mfaForm.code, trustDevice: mfaForm.trustDevice };
+    const payload = { mfaToken: mfaToken.value, code: mfaForm.code, trustDevice: mfaForm.trustDevice, redirect: redirectQuery() };
     const res = mfaMode.value === 'email'
       ? await api.loginMfaEmailVerify(payload)
       : await api.loginMfa(payload);

@@ -1,6 +1,6 @@
 # 零界零信任WebVPN · 部署与安装文档
 
-本文档覆盖三种使用方式：**服务端部署**（Web 访问）、**本机开发调试**、**桌面客户端打包与安装**（Windows 安装包 / Windows 绿色版，并预留 macOS、Linux 目标）。
+本文档覆盖三种使用方式：**服务端部署**（Web 访问）、**本机开发调试**、**桌面客户端打包与安装**（Windows 安装包 / Windows 绿色版，并预留 macOS、Linux 目标）。日常使用、管理流程与第三方配合请见 [`USER-MANUAL.md`](USER-MANUAL.md)。
 
 ---
 
@@ -49,11 +49,22 @@ http://<服务器IP>:8080/login
 
 1. 浏览器打开登录页，输入账号、密码、图形验证码。
 2. 如管理员开启了 MFA，输入验证器中的 6 位动态口令（或恢复码）。
-3. 进入应用门户，点击有权限的内网应用即可通过反向代理访问。
+3. 进入应用门户，点击有权限的内网应用即可通过反向代理访问；被登记为「公网应用」的卡片标注「公网直达」，点击在浏览器新标签（桌面端调用系统浏览器）直接打开对应公网地址，不经过网关代理。
+
+### 1.2.1 域名模式接入（A/B 零改造）
+
+若希望内网应用（如 A、B）**不改代码、不改配置**地收敛到网关，可在「内网应用」中为该应用填写「接入域名」（如 `a.example.com`、`b.example.com`），并完成以下网络侧调整：
+
+1. **公网 DNS**：把 A、B 原域名的 A 记录从原公网 IP 改为网关公网 IP（提前降低 TTL 便于回滚）；网关证书需覆盖这些域名（推荐通配符或多域名证书）。
+2. **回滚预案**：验收通过前保留原公网映射，异常时把 DNS 改回即可恢复。
+3. **A 后端调用 B**：在 A 所在主机的 hosts（或内网 DNS 拆分）把 B 域名解析到 B 内网 IP，走内网直连，不改 A 程序配置；不建议全局改内网 DNS（否则内网用户会绕过网关）。
+4. **第三方回调**：在 B 的「匿名回调路径」中逐条登记平台回调的精确路径与允许方法（可选来源 IP 白名单，如企业微信 `/wecom/callback` GET+POST），第三方后台回调地址无需变更；验签仍由 B 完成，网关侧限流 120 次/分钟/IP、请求体上限 1MB。
+5. **会话**：登录后浏览器会依次在各绑定域名写入本地会话 Cookie（`/__zb/sso/continue` 一次性票据），不同父域也能保持同一登录态；A 前端以原域名请求 B 时沿用 B 原有 CORS 与 Cookie。
+6. 说明：绑定域名下 `/login`、`/change-password` 为网关保留路径，`/api/login*`、`/api/logout`、`/api/captcha`、`/api/session`、`/api/version`、`/api/service-info`、`/api/my/*` 为网关认证接口，其余 `/api/*` 均转发给业务应用。
 
 ### 1.3 后台管理
 
-管理员登录后，右上角进入「管理后台」，可管理：账号、角色权限、内网应用、日志审计、访问策略、告警中心、系统设置。
+管理员登录后，右上角进入「管理后台」，可管理：账号、角色权限、账号分组、内网应用、公网应用、应用分类、通知公告、日志审计、访问策略、告警中心、系统设置。
 
 ---
 
@@ -158,7 +169,7 @@ node scripts/build-desktop.js --help     # 查看帮助
 4. 暂存前后端产物与 Node sidecar 到 `src-tauri/resources/app`（`npm run prepare:res`）；
 5. 执行 `npm run tauri build` 产出安装包。
 
-> 发布前建议先在源码树执行回归验证：`cd server && npm test`（12 组套件 / 334 条断言）与根目录 `npm run test:ui`（隔离临时数据 + 无头浏览器 15 页界面冒烟），二者全绿后再打包与推送。
+> 发布前建议先在源码树执行回归验证：`cd server && npm test`（17 组套件 / 681 条断言）、根目录 `npm run test:ui`（隔离临时数据 + 无头浏览器 16 页界面冒烟）与 `npm run test:mobile`（移动端后台 12 页走查 36 项），全部通过后再打包与推送。
 
 **国内网络加速**已内置在脚本中：
 
@@ -168,19 +179,21 @@ node scripts/build-desktop.js --help     # 查看帮助
 ### 5.2 构建产物
 
 ```
-src-tauri/target/release/bundle/nsis/零界零信任WebVPN_2.6.1_x64-setup.exe      # 安装包（可选）
-dist-portable/零界零信任WebVPN-v2.6.1-win-x64-green/                            # 绿色版目录（免安装）
-dist-portable/零界零信任WebVPN-v2.6.1-win-x64-green.zip                         # 绿色版（目录压缩包）
-dist-portable/零界零信任WebVPN-v2.6.1-win-x64-单文件.exe                        # 绿色版（单文件，双击即运行）
-dist-msix/ZeroBound-2.6.1-x64.msix                                             # MSIX 包（绿色免安装，可上架微软商店）
-dist-msix/layout-2.6.1.0/                                                      # MSIX 布局目录（供 makeappx 二次打包）
+src-tauri/target/release/bundle/nsis/零界零信任WebVPN_2.7.1_x64-setup.exe      # 安装包（可选）
+dist-portable/零界零信任WebVPN-v2.7.1-win-x64-green/                            # 绿色版目录（免安装）
+dist-portable/零界零信任WebVPN-v2.7.1-win-x64-green.zip                         # 绿色版（目录压缩包）
+dist-portable/零界零信任WebVPN-v2.7.1-win-x64-单文件.exe                        # 绿色版（单文件，双击即运行）
+dist-msix/ZeroBound-2.7.1-x64.msix                                             # MSIX 包（绿色免安装，可上架微软商店）
+dist-msix/layout-2.7.1.0/                                                      # MSIX 布局目录（供 makeappx 二次打包）
 dist-msix/README-提交说明.txt                                                  # 微软商店提交前替换真实身份的说明
 ```
+
+> 产物文件名按根 `package.json` 版本（当前 `2.7.1`）生成。本机 `dist-portable/`、`dist-msix/`、`dist-android/` 中 v2.7.1 产物已于 2026-12-22 重建（`node scripts/build-desktop.js --no-install --portable`、`npm run build:msix`、`npm run build:android`）。后续每次升级版本号后需按同样命令重新生成，并同步更新本节与 `store/SUBMISSION.md` 中的产物名和体积。
 
 安装包默认仅打 NSIS（Windows 安装程序），因中文产品名在 WiX/MSI 下存在兼容问题。核心程序为 `src-tauri/target/release/ztportal.exe`。绿色版与 MSIX 均为**免安装、下载即运行**：无需管理员权限、不写注册表，数据写入当前用户 `%APPDATA%\com.workbuddy.ztportal`。
 
 **绿色版两种形态**：
-- **单文件 EXE（推荐）**：`零界零信任WebVPN-v2.6.1-win-x64-单文件.exe`，约 42 MB。**双击即可运行**，无需解压、无需找 bat。首次双击会自解压到 `%LOCALAPPDATA%\ZTPortalPortable-<版本>`（含 Node 运行时），之后再次双击秒开。自解压器由 `scripts/sfx-launcher.rs`（Rust 标准库，零依赖）编译，使用系统自带 `tar.exe` 释放内置 ZIP。绿色版目录与单文件包内 sidecar 固定命名为 `node-server.exe`（Tauri 运行时按此名解析，不能带 target triple 后缀）。
+- **单文件 EXE（推荐）**：`零界零信任WebVPN-v2.7.1-win-x64-单文件.exe`，约 42 MB。**双击即可运行**，无需解压、无需找 bat。首次双击会自解压到 `%LOCALAPPDATA%\ZTPortalPortable-<版本>`（含 Node 运行时），之后再次双击秒开。自解压器由 `scripts/sfx-launcher.rs`（Rust 标准库，零依赖）编译，使用系统自带 `tar.exe` 释放内置 ZIP。绿色版目录与单文件包内 sidecar 固定命名为 `node-server.exe`（Tauri 运行时按此名解析，不能带 target triple 后缀）。
 - **目录压缩包**：`...-green.zip`，解压后可直接双击 `ztportal.exe`（或 `启动.bat`）；数据库写入当前用户 AppData 目录，不写注册表。
 
 单文件 EXE 由 `scripts/build-portable-exe.js` 生成：用 7zip-bin 的 7za 压缩绿色目录 → 拼接 `[stub][zip][marker]`。若需单独重打：`node scripts/build-portable-exe.js`。
@@ -227,7 +240,7 @@ node scripts/build-msix.js \
   --publisher="CN=你的 Publisher ID（Partner Center → 产品标识 → Package/Identity 中查看）" \
   --publisher-display-name="你注册的发布者显示名" \
   --display-name="零界零信任WebVPN" \
-  --version=2.6.1.0
+  --version=2.7.1.0
 
 # 可选：--config=相对路径 指定其他身份配置文件
 ```
@@ -235,15 +248,15 @@ node scripts/build-msix.js \
 - 身份字段说明：`identityName` 对应 `Package/Identity/Name`，`publisher` 必须为 `CN=<Publisher GUID>`（与 Partner Center 产品标识逐字一致），`publisherDisplayName` 对应发布者显示名，`displayName` 对应 `Package/DisplayName`，`version` 为四段数字。`msix.identity.json` 已加入 `.gitignore`，不会被提交；模板见 `msix.identity.example.json`。
 - 商店列表文案、隐私政策链接、认证测试说明与截图清单见 [`store/SUBMISSION.md`](../store/SUBMISSION.md)，截图位于 `store/screenshots/`。
 
-- 依赖 Windows SDK 的 `makeappx.exe`（脚本会自动探测 `Windows Kits\10\bin\*\x64\makeappx.exe`，并生成 6 张商店图标到 `Assets/`）；未安装 SDK 时仍可产出 `dist-msix/layout-2.6.1.0/` 与 `AppxManifest.xml`。
-- 脚本产物：`dist-msix/ZeroBound-2.6.1-x64.msix`（约 46 MB，含 Node 运行时与完整前端）以及 `dist-msix/README-提交说明.txt`。
-- **提交前必须替换** `AppxManifest.xml` 中的 `Identity Name`、`Publisher`（必须与 Partner Center 注册信息逐字一致，否则签名/上传校验失败）；`PublisherDisplayName` 与 `DisplayName` 可按需修改。版本号使用四段（如 `2.6.1.0`），每次提交需递增。
+- 依赖 Windows SDK 的 `makeappx.exe`（脚本会自动探测 `Windows Kits\10\bin\*\x64\makeappx.exe`，并生成 6 张商店图标到 `Assets/`）；未安装 SDK 时仍可产出 `dist-msix/layout-2.7.1.0/` 与 `AppxManifest.xml`。
+- 脚本产物：`dist-msix/ZeroBound-2.7.1-x64.msix`（约 43.8 MB，含 Node 运行时与完整前端）以及 `dist-msix/README-提交说明.txt`。
+- **提交前必须替换** `AppxManifest.xml` 中的 `Identity Name`、`Publisher`（必须与 Partner Center 注册信息逐字一致，否则签名/上传校验失败）；`PublisherDisplayName` 与 `DisplayName` 可按需修改。版本号使用四段（如 `2.7.1.0`），每次提交需递增。
 - 商店要求代码签名：本脚本产出的 `.msix` 为未签名包，上传 Partner Center 后由微软重新签名；本地侧载测试需先以受信任证书签名（`signtool sign /fd SHA256 /a /f cert.pfx /p 密码 包路径`）。`assets` 图标由 `scripts/msix-assets.ps1` 从 `src-tauri/icons/128x128@2x.png` 生成（纯 ASCII 脚本，避免 PowerShell 编码问题）。
 - 完整提交步骤：在 Partner Center 创建应用 → 保留/记录 Identity Name 与 Publisher → 用上面的命令重新打包 → 在「程序包」页上传 `.msix` → 填写商店信息（隐私政策 URL、支持联系方式、类别等）→ 提交认证。应用内下载/登录/数据保存在本地 AppData，不依赖额外服务；被审核时请提供可离线演示的初始账号（`admin` / 初始密码，首次登录后修改）。
 
 ### 5.6 安装与使用
 
-1. 绿色版：解压 `...-green.zip` 后双击 `ztportal.exe`，或直接双击单文件 `...-单文件.exe`（首次需稍等自解压）；MSIX：双击 `ZeroBound-2.6.1-x64.msix` 安装后从开始菜单启动（需已启用 Windows 的「开发人员模式」或受信任证书）。
+1. 绿色版：解压 `...-green.zip` 后双击 `ztportal.exe`，或直接双击单文件 `...-单文件.exe`（首次需稍等自解压）；MSIX：双击 `ZeroBound-2.7.1-x64.msix` 安装后从开始菜单启动（需已启用 Windows 的「开发人员模式」或受信任证书）。
 2. 首次启动会自动启动本地服务（约 1–3 秒），默认地址 `http://127.0.0.1:18080`。
 3. 使用与 Web 版相同的账号密码登录；服务端地址为本机回环，无需额外配置。可在「系统设置 → 服务访问」修改端口与绑定 IP。
 4. 关闭窗口会最小化到托盘，右键托盘图标选择「退出」才会真正结束后端进程；卸载 MSIX 通过「设置 → 应用」卸载即可，绿色版直接删除目录（数据目录 `%APPDATA%\com.workbuddy.ztportal` 如需保留可备份后删除）。
@@ -299,7 +312,7 @@ node scripts/build-desktop.js --target=appimage
 Android 客户端为独立 APK，**不内置服务端**，安装后填写 ZeroBound 服务端的对外地址即可使用（服务端仍按第 1～3 节部署；手机需能访问该地址，局域网直连或 HTTPS 反向代理域名均可）。
 
 ```bash
-npm run build:android            # 产物：dist-android/ZeroBound-Android-2.6.1.apk（发布签名；缺签名材料回退调试签名）
+npm run build:android            # 产物：dist-android/ZeroBound-Android-2.7.1.apk（发布签名；缺签名材料回退调试签名）
 npm run build:android -- --offline   # 复用 Gradle 本地缓存离线构建
 ```
 
@@ -309,4 +322,4 @@ npm run build:android -- --offline   # 复用 Gradle 本地缓存离线构建
 - **服务端对接检查**：手机浏览器能打开 `http(s)://<服务端地址>/login` 即可；若反代屏蔽 `/healthz`，客户端会自动回退检查登录页识别 ZeroBound。
 - **常见问题**：地址不可达 / 连接被拒绝 / 超时 / 非 ZeroBound 服务 / 自签证书提示，均见 [`ANDROID.md`](ANDROID.md) §4 与 §7。
 
-> 版本说明：`dist-portable/` 与 `dist-msix/` 现有文件为 v2.5.0 产物；v2.6.1 已同步六处版本号，下一次执行桌面端构建（§5.1）后即输出 `2.6.1` 命名的产物（MSIX 需先将本地 `msix.identity.json` 的 `version` 改为 `2.6.1.0`）。
+> 版本说明：`dist-portable/`、`dist-msix/` 与 `dist-android/` 均已按 v2.7.1 重建（2026-12-22 构建）：NSIS 安装包 `零界零信任WebVPN_2.7.1_x64-setup.exe`（28.1 MB）、绿色版目录 / zip（42.5 MB）、单文件 EXE（40.5 MB）、`dist-msix/ZeroBound-2.7.1-x64.msix`（43.8 MB，清单 `2.7.1.0`）、`dist-android/ZeroBound-Android-2.7.1.apk`（66 KB，versionCode 20701）。目录中保留的 `2.5.0`、`2.6.1`、`2.7.0` 文件为历史产物，可按需清理。

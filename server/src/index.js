@@ -101,8 +101,27 @@ app.use((req, res, next) => {
 
 app.get('/healthz', (req, res) => res.json({ ok: true, service: 'zero-trust-web-portal' }));
 
-app.use('/api', apiRouter);
+// 域名模式跨域登录扇出：一次性票据端点（每个绑定域名各自设置本地会话 Cookie）
+app.get('/__zb/sso/continue', (req, res) => apiRouter.ssoContinue(req, res));
 const proxyHandler = createProxyHandler();
+const domainProxy = createProxyHandler({ mode: 'domain' });
+
+// 绑定域名下的 /api/* 默认属于业务应用（如 B 的 /api/data），仅以下网关自身认证/自助接口保留给网关：
+// 登录页、二次验证、验证码、会话、改密与 MFA 绑定等（均以 /api/my 开头），其余交由域名代理转发。
+const GATEWAY_API_PATHS = [
+  '/api/login', '/api/logout', '/api/captcha', '/api/login-hint',
+  '/api/session', '/api/version', '/api/service-info',
+];
+function isGatewayApiPath(p) {
+  if (GATEWAY_API_PATHS.some((prefix) => p === prefix || p.startsWith(prefix + '/'))) return true;
+  return p === '/api/my' || p.startsWith('/api/my/');
+}
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api/')) return next();
+  if (isGatewayApiPath(req.path)) return next();
+  return domainProxy(req, res, next);
+});
+app.use('/api', apiRouter);
 app.use('/p', proxyHandler);
 
 const hasStatic = fs.existsSync(path.join(config.staticDir, 'index.html'));
@@ -116,6 +135,9 @@ if (hasStatic) {
     },
   }));
 }
+
+// 域名模式反向代理：按 Host 命中绑定域名的应用（网关登录页/改密页等由 domainHandler 放行给后续 SPA）
+app.use(domainProxy);
 
 app.get('*', (req, res) => {
   if (req.path.startsWith('/api/') || req.path.startsWith('/p/')) {
@@ -136,13 +158,16 @@ code{background:#f5f7fa;padding:4px 8px;border-radius:4px}</style></head><body>
 app.use((err, req, res, next) => {
   logger.error('http', `${req.method} ${req.originalUrl}: ${err.message}`);
   if (res.headersSent) return next(err);
+  // 不把 body-parser 的内部解析细节（V8 报错文本）直接透给客户端
+  const parseFailed = err.type === 'entity.parse.failed' || err instanceof SyntaxError;
+  const tooLarge = err.type === 'entity.too.large';
   if (req.path.startsWith('/api/')) {
-    // 不把 body-parser 的内部解析细节（V8 报错文本）直接透给客户端
-    const parseFailed = err.type === 'entity.parse.failed' || err instanceof SyntaxError;
-    const tooLarge = err.type === 'entity.too.large';
     const message = parseFailed ? '请求体不是合法的 JSON' : (tooLarge ? '请求体过大' : (err.message || '请求处理失败'));
     return res.status(400).json({ ok: false, error: message });
   }
+  // 被代理应用/域名回调路径上的请求体解析错误：同样返回 4xx，避免把客户端错误放大成 500
+  if (parseFailed) return res.status(400).type('text').send('请求体不是合法的 JSON');
+  if (tooLarge) return res.status(413).type('text').send('请求体过大');
   return res.status(500).type('text').send('服务器内部错误');
 });
 
@@ -154,7 +179,7 @@ const initialPort = Number.parseInt(config.portEnv || getSetting('bind_port') ||
   || (config.desktop ? 18080 : 8080);
 
 // WebSocket 升级请求不经过 Express 中间件栈，单独挂载并复用代理鉴权
-const upgradeHandler = createUpgradeHandler(proxyHandler);
+const upgradeHandler = createUpgradeHandler(proxyHandler, domainProxy);
 
 // 启动监听并注册升级处理器（service 内部负责端口占用顺延/热切换/runtime.json）
 service.start({

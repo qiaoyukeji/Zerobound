@@ -88,12 +88,14 @@
                 v-for="app in group.apps"
                 :key="app.id"
                 class="app-card"
+                :class="{ 'app-card--public': app.appType === 'public' }"
                 role="button"
                 tabindex="0"
                 @click="openApp(app)"
                 @keydown.enter="openApp(app)"
                 @keydown.space.prevent="openApp(app)"
               >
+                <span v-if="app.appType === 'public'" class="public-badge">公网直达</span>
                 <div class="icon">
                   <img v-if="iconKind(app.icon) === 'image'" :src="iconUrl(app.icon)" :alt="app.name"
                     @error="app.icon = ''" />
@@ -101,7 +103,7 @@
                 </div>
                 <h3>{{ app.name }}</h3>
                 <p>{{ app.description || '暂无应用描述' }}</p>
-                <div class="open">打开应用 <el-icon><Right /></el-icon></div>
+                <div class="open">{{ app.appType === 'public' ? '访问网站' : '打开应用' }} <el-icon><Right /></el-icon></div>
               </div>
             </div>
           </div>
@@ -129,7 +131,7 @@ import ThemeSwitcher from '../components/ThemeSwitcher.vue';
 import { api } from '../api';
 import { iconKind, iconUrl, iconComponent } from '../icon';
 import { clearSessionCache } from '../router';
-import { openAppUrl } from '../desktop';
+import { openAppUrl, openExternalUrl } from '../desktop';
 import BrandLogo from '../components/BrandLogo.vue';
 import AppFooter from '../components/AppFooter.vue';
 import { PRODUCT_NAME_EN, BRAND_SLOGAN } from '../version';
@@ -146,12 +148,12 @@ const siteName = ref('零界零信任WebVPN');
 const portalCopy = reactive({
   brand: '', title: '', subtitle: '', noticeTitle: '', appsTitle: '', footerText: '',
 });
-const PORTAL_DEFAULT_SUBTITLE = '您可访问以下已授权的内网应用，点击卡片将在新窗口打开';
+const PORTAL_DEFAULT_SUBTITLE = '您可访问以下已授权的内网与公网应用，点击卡片打开';
 const brandName = computed(() => portalCopy.brand.trim() || siteName.value);
 const portalTitleText = computed(() => portalCopy.title.trim() || '应用门户');
 const portalSubtitleText = computed(() => portalCopy.subtitle.trim() || PORTAL_DEFAULT_SUBTITLE);
 const noticeTitleText = computed(() => portalCopy.noticeTitle.trim() || '通知公告');
-const appsTitleText = computed(() => portalCopy.appsTitle.trim() || '内网应用');
+const appsTitleText = computed(() => portalCopy.appsTitle.trim() || '应用中心');
 const footerNote = computed(() => portalCopy.footerText.trim());
 
 const displayName = computed(() => user.value?.realName || user.value?.username || '用户');
@@ -256,7 +258,12 @@ async function load() {
 
 async function openApp(app) {
   try {
-    // 桌面端：独立 WebView 窗口打开 /p/:id/；浏览器端：新标签页打开
+    // 公网应用不经过网关，直接在新标签页 / 系统浏览器打开登记地址
+    if (app.appType === 'public' || app.publicUrl) {
+      await openExternalUrl(app.publicUrl);
+      return;
+    }
+    // 内网应用：桌面端独立 WebView 窗口打开 /p/:id/；浏览器端新标签页打开
     await openAppUrl(app.id, app.name);
   } catch (err) {
     ElMessage.error(err?.message || '打开应用失败，请稍后重试');
@@ -351,6 +358,12 @@ onMounted(load);
   background: var(--bg-surface-2, transparent); border-radius: 999px; padding: 1px 8px;
 }
 
+/* 公网直达标识：与内网代理应用区分，位于卡片右上角 */
+.public-badge {
+  position: absolute; top: 12px; right: 12px; padding: 1px 7px; border-radius: 999px;
+  font-size: 10px; line-height: 18px; font-weight: 600;
+  color: #166534; background: #dcfce7; border: 1px solid #bbf7d0;
+}
 /* 复用主题中的应用卡片样式（theme.css 定义 .app-grid/.app-card 等） */
 @media (max-width: 760px) {
   .brand-category, .brand-divider, .user-name { display: none; }

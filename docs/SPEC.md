@@ -2,15 +2,17 @@
 
 | 项 | 内容 |
 |---|---|
-| 文档状态 | 生效（与 `v2.6.1` 实现对齐） |
-| 最近更新 | 2026-12-19 |
+| 文档状态 | 生效（与 `v2.7.1` 实现对齐，含 2026-12-22 首页介绍更新 / 域名模式 / 全量测试 / 操作手册） |
+| 最近更新 | 2026-12-22 |
+| 操作使用手册 | [`USER-MANUAL.md`](USER-MANUAL.md)（面向普通用户与管理员：日常使用、操作流程、第三方配合与示例） |
 | 产品需求（背景与原始需求） | [`PRD.md`](PRD.md) |
 | 实现原理与模块 | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | 部署与运维 | [`DEPLOY.md`](DEPLOY.md) |
 | 桌面端构建 | [`TAURI-DESKTOP.md`](TAURI-DESKTOP.md) |
 | Android 客户端构建 | [`ANDROID.md`](ANDROID.md) |
 | 待办与规划 | `docs/internal/TODO.md`（内部文档，不公开导出） |
-| 验收入口 | `cd server && npm test`（12 组套件、334 条断言）；`npm run test:ui`（界面冒烟测试）；`npm run build:android`（Android APK 构建与产物校验） |
+| 第三方单点登录评估 | [`SSO-INTEGRATION-ASSESSMENT.md`](SSO-INTEGRATION-ASSESSMENT.md)（评估结论，未实施；已列入后续计划、近期不实施） |
+| 验收入口 | `cd server && npm test`（17 组套件、681 条断言）；`npm run test:ui`（界面冒烟测试 16 页）；`npm run test:mobile`（移动端后台走查 36 项）；`npm run build:android`（Android APK 构建与产物校验） |
 
 > **修改约定**：需求、方案或验收标准发生变化时，先更新本文件，再改代码；禁止代码与 SPEC 不一致。本文档回答"做什么、选了什么方案、怎么算完成、边界与风险"，具体实现细节见 `ARCHITECTURE.md`。
 
@@ -40,7 +42,7 @@
 - 员工仅凭浏览器或桌面客户端即可完成登录、MFA、访问授权应用与退出；未授权应用无法通过 URL、重定向、Cookie 或 WebSocket 绕过鉴权访问。
 - 管理员可完成账号、角色、应用、分类、公告、策略、日志、告警、服务访问与 SMTP 的全部日常配置。
 - Android 客户端安装后填入服务端对外地址即可连接并登录使用：地址无效或不可达时给出可读错误并允许修改重试；已保存地址重启后自动复用；异常场景不出现纯白屏。
-- `cd server && npm test` 全绿（334 条断言）且 `npm run test:ui` 全绿（15 个页面）；发行包可独立启动，商店提交材料完整；`npm run build:android` 产出经校验的 APK。
+- `cd server && npm test` 全绿（681 条断言）且 `npm run test:ui` 全绿（16 个页面）、`npm run test:mobile` 全绿（36 项）；发行包可独立启动，商店提交材料完整；`npm run build:android` 产出经校验的 APK。
 - 公网暴露前，§6 列出的 P0 加固项必须完成（当前为未决风险）。
 
 ---
@@ -61,7 +63,7 @@
 
 - **一体化形态**：对外发行物为 Windows 桌面客户端（Tauri v2 桌面壳，内置 Node.js 本地后端与 Vue 前端）；同一套后端与前端源码也可按 Node.js 方式部署到服务器，通过浏览器访问。
 - **四种访问端**：桌面客户端（默认 `http://127.0.0.1:18080/login`）、服务端部署 + 浏览器访问、桌面端后台修改监听端口/IP 后浏览器/客户端跟随、**Android 客户端（填写服务端对外地址，如 `http://192.168.1.20:8080` 或 `https://vpn.example.com`）**。
-- **发行物**：绿色版目录 / zip、单文件自解压 EXE、Microsoft Store MSIX（`F5E5ADD0.WebVPN`、`2.6.1.0`）、Android APK（`dist-android/ZeroBound-Android-2.6.1.apk`，不入库）。
+- **发行物**：绿色版目录 / zip、单文件自解压 EXE、Microsoft Store MSIX（`F5E5ADD0.WebVPN`、四段版本 `2.7.1.0`）、Android APK（`dist-android/ZeroBound-Android-2.7.1.apk`，不入库）；v2.7.1 产物均已于 2026-12-22 重建。
 - **尚未具备**：独立的服务端版/客户端版拆分安装包、macOS/Linux 桌面构建、iOS 客户端、Android 应用商店上架包（AAB / 软著 / 隐私表单）。
 
 ---
@@ -74,7 +76,7 @@
 | 存储 | SQLite（优先 `better-sqlite3`，不可用时回退内置 `node:sqlite`），WAL 模式 | 零外部部署、单文件、适合内网中小规模；双引擎兜底原生模块安装失败 | MySQL / PostgreSQL：百人以上规模化演进方向，当前不引入 |
 | 前端 | Vue 3 + Vite 6 + Element Plus + TDesign（双库共存，令牌桥接） | 历史页面稳定、新页面采用 TDesign；自研 Fluent Design 令牌统一视觉 | 仅单 UI 库（迁移成本高）；React 系（无复用收益） |
 | 反向代理 | 自研 `proxy.js` 鉴权链 + http-proxy-middleware，HTML/Location/Set-Cookie 改写 | 鉴权、策略、水印、脱敏、SSO 代填必须在代理层逐请求执行 | 纯 Nginx 反代：缺少账号鉴权、授权、审计、内容改写等业务能力 |
-| 认证与会话 | 服务端会话表 + HttpOnly 签名 Cookie + 图形验证码 + 失败锁定 | 可即时失效、禁用账号 / 临时账号到期立即生效；不引入外部 IdP | JWT 无状态会话：无法即时吊销，不适合禁用即失效诉求 |
+| 认证与会话 | 服务端会话表 + HttpOnly 签名 Cookie + 图形验证码 + 失败锁定 | 可即时失效、禁用账号 / 临时账号到期立即生效；不引入外部 IdP | JWT 无状态会话：无法即时吊销，不适合禁用即失效诉求；**第三方 SSO（OIDC/SAML/LDAP）当前未实现，可行性与工作量评估见 [`SSO-INTEGRATION-ASSESSMENT.md`](SSO-INTEGRATION-ASSESSMENT.md)（OIDC 最小可用 8–11 人日，全量 24–32 人日）；已列入后续计划，近期不实施** |
 | 双因素 | 自研 TOTP（RFC 6238）+ 一次性恢复码 + 可信设备；可选邮箱验证码（SMTP） | 零外部依赖、兼容主流验证器；邮箱作为轻量备用因子 | 短信网关（需外部服务与费用）；SAML/OIDC 标准协议对接（需对接具体统一身份平台，表单代填先覆盖老系统） |
 | 授权模型 | RBAC（用户—角色—应用）+ 账号直接授权 + 账号分组（树形多层嵌套，下级成员继承上级分组授权），三通道 UNION 并集生效 | 兼顾批量管理、组织架构式授权与例外调整；后台应用 / 账号 / 分组三侧配置一致 | 仅角色授权：例外调整成本高；仅 ACL：账号多时维护困难；仅两级分组：单位—部门—科室多级组织需扁平化硬塞
 | 访问策略 | 主体 × 资源 × 条件（星期 / 时段 / IP CIDR）× 动作（allow / deny / require_mfa），优先级首命中 | 声明式、可预演；应用访问与登录 MFA 统一评估 | 代码内硬编码规则：不可运维 |
@@ -95,8 +97,8 @@
 | 编号 | 规格要求 | 验收标准 |
 |---|---|---|
 | FR-A1 | 账号密码登录 + 图形验证码；连续失败达到阈值锁定账号一段时间；会话超时失效 | 错误验证码 / 错误密码 / 锁定账号 / 禁用账号登录均被拒绝并给出明确提示；正确凭据建立会话并进入门户或管理后台；成功登录后失败计数清零 |
-| FR-A2 | 初始管理员（`admin` / `Admin@123456`）首次登录强制改密；管理员重置密码后，该账号下次登录同样强制改密；新密码不得与原密码相同并满足复杂度策略 | 初始密码未改时登录页可展示默认凭据并一键填入；改密前访问其它业务/管理接口返回 403；弱密码、新旧相同被拒；改密成功后恢复正常访问且默认凭据提示消失；新账号首登不强制 |
-| FR-A3 | TOTP 双因素（RFC 6238，6 位 / 30 秒）：可启用/关闭、管理员强制、扫码绑定；一次性恢复码；可信设备 30 天内免二次验证 | 开启后登录进入第二步验证；错误验证码与重放验证码被拒；恢复码仅可成功使用一次；勾选"信任此设备"后同设备免验证，过期或撤销后重新要求 |
+| FR-A2 | 初始管理员（`admin` / `Admin@123456`）首次登录强制改密；管理员重置密码后，该账号下次登录同样强制改密；新密码不得与原密码相同并满足复杂度策略；**首次登录 / 重置后的强制改密只要求输入新密码与确认，不再要求输入当前密码**；用户在个人中心主动改密仍需提供当前密码 | 初始密码未改时登录页可展示默认凭据并一键填入；改密前访问其它业务/管理接口返回 403；首次改密页无「当前密码」输入项，仅提交 `newPassword` 即可成功；弱密码、与当前密码相同被拒；改密成功后恢复正常访问且默认凭据提示消失；新账号首登不强制；个人中心主动改密缺当前密码或当前密码错误被拒 |
+| FR-A3 | TOTP 双因素（RFC 6238，6 位 / 30 秒）：可启用/关闭、管理员强制、扫码绑定；一次性恢复码；可信设备 30 天内免二次验证。**绑定二维码生成的 SVG 必须符合 QR 规范（寻像 / 校正 / 时序 / 格式与版本信息、数据块交错正确），可被主流验证器 App 扫描导入** | 开启后登录进入第二步验证；错误验证码与重放验证码被拒；恢复码仅可成功使用一次；勾选"信任此设备"后同设备免验证，过期或撤销后重新要求；二维码可被解码还原为对应 `otpauth://` URI，扫码后验证器可生成可通过校验的 6 位动态码 |
 | FR-A4 | 邮箱验证码二次验证：用户绑定邮箱（后台填写视为已验证）；可开关邮箱验证码登录；需管理员配置 SMTP | 验证码 10 分钟内有效、一次性消费、同一码最多 5 次错误尝试、60 秒重发冷却、每小时最多 5 条；未配置 SMTP 时不影响其他登录方式；后台可发送测试邮件 |
 | FR-A5 | 账号生命周期：新增 / 编辑 / 禁用 / 删除、批量导入、密码重置、临时账号到期自动失效 | 禁用或到期账号无法登录且已有会话立即失效；批量导入结果逐条反馈；重置密码后用旧密码无法登录 |
 
@@ -136,7 +138,7 @@
 |---|---|---|
 | FR-E1 | Tauri v2 桌面客户端：内嵌 Node 后端（sidecar），默认仅监听 `127.0.0.1:18080`（端口被占自动顺延）；数据保存在 `%APPDATA%\com.workbuddy.ztportal`；启动直达登录页（不展示营销首页，浏览器形态保留首页）；单实例；系统托盘实时显示服务状态与菜单；关闭窗口隐藏托盘，托盘"退出"才结束后端；后台切换端口/IP 后窗口自动跟随 | 无需用户安装 Node 即可启动并访问登录页；重复启动唤起已有窗口不产生双后端；关闭窗口后进程驻留托盘；托盘退出后端口释放、后端进程结束；升级不丢数据 |
 | FR-E2 | 自绘无边框标题栏：无边框 + 系统阴影；标题栏支持拖动、双击最大化/还原、最小化、最大化/还原、关闭（隐藏到托盘），焦点状态与最大化图标同步；仅桌面壳渲染，浏览器形态不出现；远程页面 IPC 已授权（FR-I1） | 启动 v2.5.0 绿色版后实机确认以上交互与关闭到托盘行为（IPC 权限已在 v2.5.0 修复，跟踪 TAPD 缺陷「【待验证】桌面端无边框标题栏 win_control / win_state IPC 需实机确认」）；浏览器访问时不出现自绘标题栏 |
-| FR-E3 | 发行物与打包：绿色版目录 / zip、单文件自解压 EXE（解压到 `%LOCALAPPDATA%` 按版本复用）、MSIX（身份 `F5E5ADD0.WebVPN`、四段版本 `2.5.0.0`）；发行包仅包含运行必需内容（后端源码与依赖、前端产物、许可文件）；版本号六处同步 | 各发行包在干净 Windows 环境可独立启动并登录；发行包不包含测试脚本、开发日志、本地配置与商店身份文件；`LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md` 随包存在；重新打包命令执行成功 |
+| FR-E3 | 发行物与打包：绿色版目录 / zip、单文件自解压 EXE（解压到 `%LOCALAPPDATA%` 按版本复用）、MSIX（身份 `F5E5ADD0.WebVPN`、四段版本 `2.7.1.0`）；发行包仅包含运行必需内容（后端源码与依赖、前端产物、许可文件）；版本号六处同步 | 各发行包在干净 Windows 环境可独立启动并登录；发行包不包含测试脚本、开发日志、本地配置与商店身份文件；`LICENSE`、`NOTICE`、`THIRD-PARTY-NOTICES.md` 随包存在；重新打包命令执行成功 |
 | FR-E4 | 微软商店与合规：`store/SUBMISSION.md` 覆盖列表文案、认证说明、IARC 问卷、截图、许可条款与提交步骤；6 张 1920×1080 商店截图可由 `npm run screenshots` 自动生成（演示数据虚构）；隐私政策 `docs/PRIVACY.md`（中英双语）并在 GitHub 可公开访问；Apache-2.0 许可完整 | 商店材料逐项可复制提交；`msix.identity.json` 仅保存在本地、不入库（模板 `msix.identity.example.json` 入库）；截图不含真实数据/个人邮箱/端口信息；第三方许可清单可用 `npm run notices` 重新生成（当前覆盖 618 个组件） |
 | FR-E5 | 品牌与界面：面向用户统一完整名称「零界零信任WebVPN」；界面遵循 `ui-guidelines.html` 的 Fluent Design 令牌，支持浅/深/跟随系统主题、减少动效、高 DPI 与无障碍；登录页不展示开发者邮箱与端口；管理后台顶栏展示当前访问地址胶囊 | 各页面品牌名称一致无旧名残留；切换主题后刷新保持选择；桌面端登录页仅保留品牌、表单与必要页脚信息 |
 
@@ -175,7 +177,7 @@
 
 | 编号 | 规格要求 | 验收标准 |
 |---|---|---|
-| FR-H1 | 门户文案可配置项：门户左上角名称（`portalBrandName`，留空沿用站点名称 `siteName`）、门户主标题（`portalTitle`，默认「应用门户」）、门户副标题/说明（`portalSubtitle`，默认「您可访问以下已授权的内网应用，点击卡片将在新窗口打开」）、公告区标题（`portalNoticeTitle`，默认「通知公告」）、应用区标题（`portalAppsTitle`，默认「内网应用」）、门户页脚说明（`portalFooterText`，默认留空，可填单位名称、服务电话等，仅在门户页脚展示） | 后台「系统设置」新增「门户文案」标签页，逐项可编辑并附默认值占位提示；保存后门户页左上角名称、主标题/副标题、两个分区标题与页脚说明同步生效；留空的项使用默认文案/站点名称，不出现空白标题 |
+| FR-H1 | 门户文案可配置项：门户左上角名称（`portalBrandName`，留空沿用站点名称 `siteName`）、门户主标题（`portalTitle`，默认「应用门户」）、门户副标题/说明（`portalSubtitle`，默认「您可访问以下已授权的内网与公网应用，点击卡片打开」）、公告区标题（`portalNoticeTitle`，默认「通知公告」）、应用区标题（`portalAppsTitle`，默认「应用中心」）、门户页脚说明（`portalFooterText`，默认留空，可填单位名称、服务电话等，仅在门户页脚展示） | 后台「系统设置」新增「门户文案」标签页，逐项可编辑并附默认值占位提示；保存后门户页左上角名称、主标题/副标题、两个分区标题与页脚说明同步生效；留空的项使用默认文案/站点名称，不出现空白标题 |
 | FR-H2 | 持久化与边界校验：上述配置存入 `settings` 表并通过 `/api/session` 下发给门户；登录/改密等其他页面不受门户文案影响；对超长内容与类型不合法请求拒绝保存 | 保存后刷新门户与重新登录仍生效；清空某项后恢复默认；`portalBrandName`/`portalFooterText` 上限 60/120 字，`portalTitle` 上限 40 字，`portalSubtitle` 上限 120 字，`portalNoticeTitle`/`portalAppsTitle` 上限 20 字；超长提交返回 400 且旧值保持 |
 
 ### 4.10 稳定性加固、界面冒烟测试与 v2.5.0 整理（2026-12-19 已实现）
@@ -186,7 +188,7 @@
 |---|---|---|
 | FR-I1 | 桌面端远程页面 IPC 授权修复：主窗口加载 `http://127.0.0.1:<port>/login` 等本地服务地址属于远程来源，需在 `src-tauri/capabilities/default.json` 声明本地回环 + 私有网段 `remote.urls`，并在 `src-tauri/build.rs` 通过 `AppManifest::commands` 生成应用命令权限，capability 显式允许 `allow-win-control` / `allow-win-state` / `allow-open-app-window` / `allow-open-external-url`；应用子窗口（`app-*`）不授予该 capability | 桌面端主窗口内 `win_state` 可返回、`win_control('toggle_maximize')` 可切换最大化；标题栏最小化/最大化/关闭到托盘、门户「打开应用」独立窗口、底部「浏览器打开 / 隐私政策」在发布构建中实际可用；子窗口无法调用主窗口命令 |
 | FR-I2 | 页面空白 / 卡死兜底：保留首屏骨架与超时看门狗、路由懒加载 chunk 失败自动刷新一次（60 秒内不重复）；新增全局渲染错误边界：任意子页面渲染/生命周期异常时显示明确错误说明与「重新加载」「返回登录」操作，不再留下空白内容区；切换路由后自动恢复 | 正常路由页面均能渲染非空内容且 `#zt-boot` 被移除；模拟子组件渲染异常时显示错误兜底页（含错误摘要与两个按钮）而非白屏；路由切换后兜底状态清除 |
-| FR-I3 | 界面冒烟测试脚本：新增 `npm run test:ui`（`scripts/ui-smoke-test.js`），以隔离临时数据库与随机端口启动后端、注入最小演示数据，使用无头 Chromium / Edge 遍历登录页、应用门户、个人中心、改密页及管理后台全部 11 个页面；校验关键选择器、非空正文、无未捕获 JS 异常与无失败脚本资源；输出逐页 PASS/FAIL 与汇总并以退出码反映结果 | `npm run test:ui` 可重复运行且不污染运行时数据库与 `server/data`；全部页面 PASS、退出码 0；任一页面白屏、出现错误兜底或抛异常时脚本失败并输出页面信息 |
+| FR-I3 | 界面冒烟测试脚本：新增 `npm run test:ui`（`scripts/ui-smoke-test.js`），以隔离临时数据库与随机端口启动后端、注入最小演示数据，使用无头 Chromium / Edge 遍历登录页、应用门户、个人中心、改密页及管理后台全部页面（当前 12 个，含 2026-12-21 新增的「公网应用」）；校验关键选择器、非空正文、无未捕获 JS 异常与无失败脚本资源；输出逐页 PASS/FAIL 与汇总并以退出码反映结果 | `npm run test:ui` 可重复运行且不污染运行时数据库与 `server/data`；全部页面 PASS（当前 16 页）、退出码 0；任一页面白屏、出现错误兜底或抛异常时脚本失败并输出页面信息 |
 | FR-I4 | 仓库清理与版本升级：删除过期打包残留（旧版绿色包 / 单文件 EXE / MSIX 与 layout、`src-tauri/resources/.stale`、`store/screenshots/_work`、`*.miora`、空目录 `资料/`、`web/dist` 过期分块）；版本文档与产物更新为 `2.5.0`（构建日期 2026-12-19），六处版本号一致；`CHANGELOG.md` 将未发布条目归档为 `[2.5.0] - 2026-12-19`；文档目录与描述同步 | 工作区仅保留当前版本打包产物与必要源码/文档；`web/dist/assets` 内无孤立旧指纹文件；六处版本号为 `2.5.0` 且 `web/src/version.js` Build 日期为 `2026-12-19`；`CHANGELOG` 含 `[2.5.0]` 条目；提交推送至私有 Codeup 仓库并打 `v2.5.0` 标签 |
 
 ### 4.11 Android 客户端（远程服务端地址 + WebView 壳，2026-12-19 已实现）
@@ -200,8 +202,27 @@
 | FR-J3 | 异常与证书兜底：主框架加载失败（断网、DNS 失败、拒绝连接、超时、SSL 握手失败）或服务端返回 5xx 时显示本地错误页（服务端地址、错误说明与错误码、当前页面地址、「重新加载」「更换服务器地址」），不出现纯白屏；HTTPS 证书不受信任（自签名 / 过期 / 域名不匹配）时弹出风险说明，用户明确选择「继续访问（不推荐）」后可继续本次会话，选择「取消」显示错误页；同一主机的继续选择仅在本次进程内有效 | 飞行模式打开已保存地址显示错误页而非空白页，恢复网络后点「重新加载」恢复；自签 HTTPS 证书触发风险弹窗，取消可回到错误页，继续后可加载页面 |
 | FR-J4 | 返回键与更换地址：返回键优先 WebView 历史（含门户内跳转、子页面）；位于 `/`、`/login`、`/portal` 或本地引导/错误页时弹出对话框（标题显示当前服务端地址；选项「更换服务器地址」「退出应用」「取消」）；更换服务器成功后清空旧 Cookie 与缓存并加载新地址；应用快捷方式提供「更换服务器」；连接中（探测状态）不重复提交 | 门户首页按返回出现含当前地址的对话框；选「更换服务器地址」进入引导页并预填当前地址；更换后旧登录态失效；桌面快捷方式可直达引导页 |
 | FR-J5 | 持久化与安全：服务端地址保存于应用私有 `SharedPreferences`；`allowBackup=false`；默认允许明文 HTTP（内网常见部署）并在引导页提示公网建议 HTTPS；HTTPS 仅信任系统证书与用户手动安装的 CA，自签证书需用户显式确认；不声明多余权限（`INTERNET`、`ACCESS_NETWORK_STATE`，下载仅在 Android ≤9 请求存储权限）；应用名「零界零信任WebVPN」、与项目一致的图标 | 杀进程重启后自动进入上次服务端；`aapt2 dump badging` 权限仅含上述项；`allowBackup` 为 false；引导页含 HTTP/HTTPS 提示文案 |
-| FR-J6 | 构建与交付：新增 `android/` Gradle 工程（纯 Java，`minSdk 26`、`targetSdk 34`、`compileSdk 34`，`versionName` 读取根 `package.json` 版本、`versionCode = major*10000+minor*100+patch`）；`npm run build:android`（`scripts/build-android.js`）自动定位 JDK 17 / Android SDK / Gradle，执行 release 构建并复制 `dist-android/ZeroBound-Android-<版本>.apk`；发布签名使用本机 `android/keystore.properties` + JKS（均 `.gitignore`，密钥与口令不入库），缺失时以调试签名兜底；构建脚本校验 APK 包名、版本、签名与关键组件 | `npm run build:android` 退出码 0 并输出 APK；`aapt2 dump badging` 显示包名 `cn.qiaoyukeji.zerobound`、`versionName=2.6.1`、`minSdk=26`、`targetSdk=34`；`apksigner verify` 通过；APK 内含 `assets/setup.html`、`assets/error.html` |
-| FR-J7 | 移动端管理后台适配：在窄屏（WebView / 手机浏览器，视口宽度 ≤768px）打开管理后台全部 11 个页面时布局正常、不出现遮挡与裁切——侧栏改为抽屉（默认收起，顶栏按钮展开，点击遮罩 / 菜单项 / 返回键收起），主内容占满宽度；顶栏收敛（隐藏服务胶囊与头像等次要元素，标题可省略）；表格取消右侧固定列吸顶（避免遮住内容），改为整体横向滚动；弹窗宽度适配视口且内容区可滚动；表单标签在窄屏改为上下排布；筛选栏、工具栏、分页、卡片内边距随视口收缩，页面不出现整页横向滚动 | 360×640、390×844、430×932 三种视口下逐个打开 `/admin` 及 10 个子页面：`document.documentElement.scrollWidth ≤ innerWidth + 1`，侧栏默认不可见且点击按钮后可见（带遮罩），表格可横向滚动且操作列不再固定覆盖，弹窗完整显示在视口内，表单标签在控件上方，无元素重叠 |
+| FR-J6 | 构建与交付：新增 `android/` Gradle 工程（纯 Java，`minSdk 26`、`targetSdk 34`、`compileSdk 34`，`versionName` 读取根 `package.json` 版本、`versionCode = major*10000+minor*100+patch`）；`npm run build:android`（`scripts/build-android.js`）自动定位 JDK 17 / Android SDK / Gradle，执行 release 构建并复制 `dist-android/ZeroBound-Android-<版本>.apk`；发布签名使用本机 `android/keystore.properties` + JKS（均 `.gitignore`，密钥与口令不入库），缺失时以调试签名兜底；构建脚本校验 APK 包名、版本、签名与关键组件 | `npm run build:android` 退出码 0 并输出 APK；`aapt2 dump badging` 显示包名 `cn.qiaoyukeji.zerobound`、`versionName=2.7.1`、`minSdk=26`、`targetSdk=34`；`apksigner verify` 通过；APK 内含 `assets/setup.html`、`assets/error.html` |
+| FR-J7 | 移动端管理后台适配：在窄屏（WebView / 手机浏览器，视口宽度 ≤768px）打开管理后台全部页面（当前 12 个，含「公网应用」）时布局正常、不出现遮挡与裁切——侧栏改为抽屉（默认收起，顶栏按钮展开，点击遮罩 / 菜单项 / 返回键收起），主内容占满宽度；顶栏收敛（隐藏服务胶囊与头像等次要元素，标题可省略）；表格取消右侧固定列吸顶（避免遮住内容），改为整体横向滚动；弹窗宽度适配视口且内容区可滚动；表单标签在窄屏改为上下排布；筛选栏、工具栏、分页、卡片内边距随视口收缩，页面不出现整页横向滚动 | 360×640、390×844、430×932 三种视口下逐个打开 `/admin` 及 11 个子页面：`document.documentElement.scrollWidth ≤ innerWidth + 1`，侧栏默认不可见且点击按钮后可见（带遮罩），表格可横向滚动且操作列不再固定覆盖，弹窗完整显示在视口内，表单标签在控件上方，无元素重叠 |
+
+### 4.12 首页介绍优化、公网应用与体验修复（2026-12-21，待发版）
+
+| 编号 | 需求 | 验收标准 |
+|---|---|---|
+| FR-K1 | 首页介绍内容更新：公开首页 `/` 准确介绍产品定位与最新能力——统一应用门户、零信任逐请求鉴权、路径 / 域名双模式接入（业务系统零改造）、跨域会话与匿名回调、公网应用直达（不代理）、多因素认证、访问策略、审计告警、应用层防护，以及浏览器 / Windows 桌面 / Android 多端接入；底栏 CTA 按钮文案清晰可见；文案与实际实现一致，不夸大 | 首页首屏、能力卡片（含「两种接入方式」对比区）、访问流程与多端接入区、底部 CTA 内容完整；CTA 按钮白底深蓝字可读（非白底白字）；不含过时描述（如「仅支持内网应用」）；375px 手机视口到桌面宽屏布局正常、无横向滚动；浅色 / 深色主题对比度正常 |
+| FR-K2 | 公网应用（不代理）：管理后台「应用与内容」新增「公网应用」菜单与列表，可新增 / 编辑 / 删除 / 启用停用公网应用，字段含名称、分类、图标、描述、公网地址（仅允许 `http://` / `https://`）、授权对象；公网应用**不经过反向代理**，`/p/:id/*` 不得转发；仍沿用角色 / 账号直连 / 分组三通道授权，授权后在内网应用门户分类中展示并标注「公网直达」，点击在原生门户新标签或桌面系统浏览器打开；后台不再展示与代理相关的超时 / Cookie / 水印 / 脱敏 / SSO 代填 / 代理增强配置 | 新增公网应用保存成功并出现在门户已授权分类下；未授权账号 `/api/my/apps` 不可见；`/p/<公网应用ID>/` 返回 403 且不发起任何上游请求；公网地址非 http(s) 或为空返回 400；内网应用原有列表、代理与授权行为不变；`/api/admin/apps?type=public` 与 `?type=proxy` 过滤正确 |
+| FR-K3 | 双因素认证二维码修复：修正 `server/src/qrcode.js` 的寻像图形、校正图形、格式信息、数据块交错与功能模块占位，使生成的二维码可被主流验证器扫描；个人中心绑定弹窗展示清晰二维码、手动密钥与验证码输入 | 对生成二维码解码可完整还原 `otpauth://totp/...` URI，且与页面手动密钥一致；用该 URI 生成的动态码可完成绑定；弹窗宽度在移动端不溢出 |
+
+### 4.13 域名模式接入、跨域会话与匿名回调（2026-12-22，待发版）
+
+背景：生产内网服务 A、B 及第三方平台回调（企业微信、钉钉、支付等）要求**尽量不修改 A/B 的文件与配置**，且 A、B 与网关不一定同属一个父域。因此新增「域名模式」：公网 DNS 将 A/B 原域名指向网关，网关按 Host 路由并保留原 Host / 原路径 / 原响应头转发；登录后通过一次性票据在各绑定域名写入本地会话 Cookie（不依赖父域共享 Cookie），使 A 前端以原域名调用 B 时携带 B 域会话并沿用 B 原有 CORS 配置；第三方回调按「应用级匿名回调路径白名单」逐条放行。
+
+| 编号 | 需求 | 验收标准 |
+|---|---|---|
+| FR-M1 | 域名模式接入：应用可配置一个或多个**接入域名**（可选，仅域名本身，不含协议/端口/路径，小写规范化；同一域名只能绑定一个应用）；开启后网关按请求 Host 命中应用并转发到原后端地址，与 `/p/:id/` 路径模式并存。域名模式**保留原始 Host、原路径、原查询串**，原样透传上游 `Location`、`Set-Cookie`（含 `Domain`）与 HTML，不做路径前缀改写；仅应用自定义响应 Header 规则与标准逐请求鉴权（会话/授权/策略/审计）生效；支持 HTTP 与 WebSocket。绑定域名下 `/login`、`/change-password` 及网关认证类接口（`/api/login*`、`/api/logout`、`/api/captcha`、`/api/session`、`/api/version`、`/api/service-info`、`/api/my/*`、`/__zb/*`）保留给网关，其余 `/api/*` 与页面路径归业务应用；管理后台弹窗可编辑接入域名并回显 | 保存非法域名（带协议/端口/路径）返回 400；域名冲突返回 400 并指明占用应用；未登录访问绑定域名 302 到当前域名的 `/login?redirect=...`；登录后访问绑定域名按原路径/查询串/原 Host 转发，上游收到 `Host` 为绑定域名且不含网关注入的会话 Cookie；上游 `Access-Control-Allow-Origin` 等 CORS 头与 `Set-Cookie: ...; Domain=...; Path=/` 原样返回；关闭/留空域名不影响路径模式 |
+| FR-M2 | 跨域会话扇出（不依赖同父域）：登录或二次验证成功后，若存在其他已绑定域名，响应返回 `ssoSyncUrl`；浏览器依次访问每个绑定域名的一次性票据端点 `GET /__zb/sso/continue?t=...`，为当前域名写入本地会话 Cookie（同一服务端会话、各自域名独立 Cookie、HttpOnly），最终 302 回到登录前所在域名的回跳地址（`redirect` 仅允许站内相对路径，回跳默认：绑定域名下为 `/`，否则 `/portal`）；票据 90 秒过期、单次使用、绑定目标域名；无其他绑定域名时 `ssoSyncUrl` 为空，登录流程不变；服务端会话失效/登出后所有域的本地 Cookie 同时失效 | 中央域名登录返回指向首个绑定域名的 `ssoSyncUrl`；依次访问 A、B 两个绑定域名均下发与登录会话一致的 `zt_session` Cookie；最后一跳 Location 为登录源域名 + 回跳路径（如 `/portal`）；重复使用同一票据返回 400、无效/过期票据 400、非绑定域名 400；在 A 域名登录时同步地址跳过 A、从 B 开始；用户名密码错误、验证码、MFA 等原有登录逻辑不受影响 |
+| FR-M3 | 匿名回调路径与跨域预检：应用可配置多条**匿名回调路径**（精确路径或以 `/*` 结尾的前缀 + 允许的方法集合 + 可选来源 IP/CIDR 白名单 + 备注），禁止 `/`、`/*`、`..`、查询串与非法方法；命中请求免登录会话直接转发到该应用，其余路径仍强制登录；网关对绑定域名的 `OPTIONS` 预检请求匿名放行（供 A 前端以原域名跨域调用 B，B 原有 CORS 响应不变）。安全护栏：匿名回调按「应用+来源 IP」限流 120 次/分钟、预检按 IP 限流 240 次/分钟，匿名回调请求体上限 1MB（超出 413），超限返回 429，审计日志记录为「匿名回调（备注）/匿名预检」 | 未登录 GET/POST 命中 `/wecom/callback` 可直通上游并保留原路径/查询串，未配置的方法（PUT）与子路径 `/wecom/callback/extra` 仍 302 登录；`/hook/*` 前缀 + `POST` + `127.0.0.0/8` 白名单命中生效；普通接口 `/api/private` 未登录仍跳转登录；跨域预检 OPTIONS 返回上游 204 且带 `Access-Control-Allow-Origin`；盲改/带 `..`/`CONNECT` 等非法配置返回 400；审计日志有对应匿名记录 |
+| FR-M4 | 公网部署基础限流：登录、验证码、登录页提示接口按来源 IP 限流（登录 60 次/分钟、验证码 120 次/分钟、登录提示 60 次/分钟），超限返回 429；其余公网加固项（默认凭据提示收敛、强制 HTTPS、`TRUST_PROXY`、`public_origin`）沿用既有部署配置与 TODO 清单 | 同一 IP 高频请求 `/api/login`、`/api/captcha`、`/api/login-hint` 超出阈值返回 429；原有登录、验证码、修改密码、首次登录提示等测试全部仍通过 |
 
 ---
 
@@ -236,7 +257,7 @@
 | 桌面端无边框标题栏 `win_control` / `win_state` / `open_app_window` 等 IPC 权限 | 拖动、双击最大化、关闭到托盘、打开应用独立窗口异常 | **v2.5.0 已修复**：`build.rs` 声明命令清单 + capability `remote.urls` 授权远程页面 IPC（FR-I1）；待实机用 v2.5.0 绿色版确认交互；TAPD 缺陷「【待验证】…」Medium |
 | 私有主库（Codeup）推送 | 私有库尚未成为远端事实来源（仅本地提交） | **已解决**：2026-12-19 个人访问令牌调为读写后以 `oauth2:<令牌>` 一次性 URL 推送 `main`（`3c05cc3`）与 `v2.5.0` 标签成功，远端与本地一致（令牌不入库） |
 | 派生文档与截图尚未随公开库导出 | 公开库快照滞后于私有库 | 本地与 Codeup 均已打 `v2.5.0` 标签；执行 `scripts/export-public.ps1 -Tag v2.5.0 -DryRun` 确认后再 `-Push`（`TODO.md` P2） |
-| 标准 SAML / OIDC 身份对接未实现 | 统一身份平台对接需定制 | 当前以 SSO 表单代填覆盖无标准协议老系统；标准协议列为后续按需扩展 |
+| 标准 SAML / OIDC 身份对接未实现 | 统一身份平台对接需定制 | 当前以 SSO 表单代填（FR-C6）覆盖无标准协议老系统；已输出评估 [`SSO-INTEGRATION-ASSESSMENT.md`](SSO-INTEGRATION-ASSESSMENT.md)：推荐 OIDC 授权码 + PKCE 优先、SAML 2.0 SP 其次、LDAP 仅做账号同步；P0 最小可用 8–11 人日、全量（P0–P2）24–32 人日。**已列入后续计划，近期不实施**，待有明确第三方身份平台对接需求后启动 |
 | Android 客户端尚未在真机 / 模拟器实机验证（当前环境无设备与模拟器镜像） | 个别机型 WebView 版本差异、返回键 / 文件选择 / 下载 / 自签证书弹窗可能出现兼容问题 | 已完成 APK 构建、清单 / 签名 / 资源校验及本地引导页与错误页无头浏览器渲染检查；待用 Android 8+ 真机按 `docs/ANDROID.md` 验证清单确认，问题按缺陷修复 |
 | Android 客户端默认允许明文 HTTP，且 HTTPS 允许用户手动确认自签证书 | 公网直连场景下存在被中间人窃听 / 劫持风险 | 引导页明确提示公网部署建议使用 HTTPS 正式证书；公网接入前仍须完成 §6.1 P0 加固（强制 HTTPS、限流等） |
 | Android 未上架应用商店，仅提供 APK 侧载 | 分发需手动允许安装未知来源；大规模分发受限于签名与渠道 | 当前定位内部 / 小范围分发（`dist-android/`）；上架所需 AAB、软著、隐私表单列后续规划 |
@@ -281,11 +302,20 @@
 | FR-J3 Android 异常页与证书确认 | `MainActivity.java`（`onReceivedError` / `onReceivedHttpError` / `onReceivedSslError`）、`android/app/src/main/assets/error.html` | Gradle 构建、无头浏览器渲染检查、真机走查 |
 | FR-J5 / J6 Android 持久化、安全基线与构建交付 | `MainActivity.java`（SharedPreferences、`allowBackup=false`）、`AndroidManifest.xml`（权限 / `network_security_config`）、`android/app/build.gradle.kts`、`scripts/build-android.js`、`package.json`（`build:android`） | `npm run build:android`、`aapt2 dump badging`、`apksigner verify` |
 | FR-J7 移动端管理后台适配 | `web/src/views/admin/Layout.vue`（移动端检测、抽屉侧栏与遮罩、顶栏按钮）、`web/src/theme.css`（≤768px 后台 / 表格 / 弹窗 / 表单 / 分页适配） | 无头浏览器 360×640 / 390×844 / 430×932 逐页走查（`scripts/ui-mobile-audit.js`）、`npm run test:ui`、`npm run build:android` 重新打包 |
+| FR-K1 首页介绍内容 | `web/src/views/Home.vue` | 前端构建、页面走查（桌面 / 375px 视口） |
+| FR-K2 公网应用（不代理） | `server/src/db.js`（`apps.app_type` / `public_url` 迁移）、`server/src/api.js`（`normalizeApp`、`/admin/apps`、`/my/apps`、连通检测）、`server/src/auth.js`（用户应用查询字段）、`server/src/proxy.js`（拒绝代理公网应用）、`web/src/views/admin/Apps.vue`、`PublicApps.vue`、`Layout.vue`、`router.js`、`Portal.vue`、`desktop.js` | `server/tests/public-apps-test.js`、`npm run test:ui`、`npm run test:mobile` |
+| FR-K3 双因素二维码修复 | `server/src/qrcode.js`、`web/src/views/Profile.vue` | `server/tests/qrcode-test.js`、`phase2-test.js`、jsQR 解码验证（`otpauth://` 还原） |
+| FR-M1 域名模式接入 | `server/src/db.js`（`apps.domains` 迁移）、`server/src/api.js`（域名规范化与冲突校验、应用读写）、`server/src/proxy.js`（按 Host 查找、域名模式保留 Host 不重写响应、WebSocket）、`server/src/index.js`（域名模式挂载、绑定域 `/api/*` 分流）、`web/src/views/admin/Apps.vue`（接入域名配置） | `server/tests/domain-mode-test.js`、`functional-test.js`、`grant-path-test.js`、`public-apps-test.js`、`npm run test:ui` |
+| FR-M2 跨域会话扇出 | `server/src/db.js`（`sso_tickets` 表）、`server/src/api.js`（`ssoSyncUrlFor`、`ssoContinue`、登录/二次验证响应）、`server/src/index.js`（`/__zb/sso/continue` 路由）、`web/src/views/Login.vue`（登录/二次验证携带 redirect、收到 `ssoSyncUrl` 整页跳转） | `server/tests/domain-mode-test.js`、`first-login-test.js`、`security-test.js`、`email-otp-test.js` |
+| FR-M3 匿名回调与跨域预检 | `server/src/api.js`（`normalizeBypassPaths`、应用读写）、`server/src/proxy.js`（`matchBypass`、OPTIONS 放行、匿名限流与审计）、`server/src/index.js`（绑定域 `/api/*` 归业务）、`web/src/views/admin/Apps.vue`（匿名回调路径配置） | `server/tests/domain-mode-test.js`、`public-apps-test.js` |
+| FR-M4 公网基础限流 | `server/src/api.js`（`allowAuthRate`，登录/验证码/登录提示限流） | `functional-test.js`、`first-login-test.js`、`security-test.js`、`domain-mode-test.js` |
+| 用户文档 · 操作使用手册 | `docs/USER-MANUAL.md`（角色与入口、快速上手、普通用户 / 管理员操作流程、与第三方软件配合、9 个场景示例、FAQ 与速查表）、`README.md` 文档导航 | 文档评审；功能或页面变更时同步核对手册中的菜单名、字段与默认值 |
+| 第三方单点登录评估（未实施，已列入后续计划、近期不实施） | `docs/SSO-INTEGRATION-ASSESSMENT.md`（现状盘点、方案对比、OIDC 详细设计、数据模型、改动范围、工作量与风险） | 文档评审；启动时按 SPEC §8 新增 FR-L 条目再实施，当前不排期 |
 
 **全局质量门禁**：
 
-1. `cd server && npm test` —— 12 组套件 / 334 条断言全部通过；
-2. `npm run test:ui` —— 界面冒烟测试全部页面通过（无空白页、无未捕获异常）；界面 / 管理后台布局改动另需 `npm run test:mobile` —— 360×640 / 390×844 / 430×932 三个手机视口逐个走查管理后台 11 个页面与新增弹窗通过（FR-J7）；
+1. `cd server && npm test` —— 17 组套件 / 681 条断言全部通过；
+2. `npm run test:ui` —— 界面冒烟测试全部页面通过（当前 16 页，无空白页、无未捕获异常）；界面 / 管理后台布局改动另需 `npm run test:mobile` —— 360×640 / 390×844 / 430×932 三个手机视口逐个走查管理后台 12 个页面与新增弹窗通过（36 项，FR-J7）；
 3. 版本号同步（根 / `server/` / `web/` 的 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`web/src/version.js`，Android 构建脚本从根 `package.json` 读取版本）；
 4. `npm run build:android` —— Android APK 构建成功并通过包名 / 版本 / 签名 / 资源校验；
 5. 依赖变更后 `npm run notices` 更新第三方许可清单；
